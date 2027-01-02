@@ -81,6 +81,7 @@ import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { DatoHint, datoPayload as bygDatoPayload, harEgetDatofelt } from './components/DatoHint';
+import { OpretKildeContext, type NyKildeInput } from './components/NyKilde';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redaktionFelter';
 import { T } from './theme';
@@ -1367,7 +1368,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setKildelisteFejl(false);
     } catch (e) {
       if (ny) setSources((alle) => (alle.some((k) => k.id === ny.id) ? alle : [...alle, ny]));
-      setLoadErr(`Udgaven er gemt, men kildelisten kunne ikke hentes igen. Hent siden igen, før du opretter flere. ${oversaetFejl(String((e as Error)?.message ?? e))}`);
+      setLoadErr(`${ny && ny.slags !== 'DAA-udgave' ? 'Kilden' : 'Udgaven'} er gemt, men kildelisten kunne ikke hentes igen. Hent siden igen, før du opretter flere. ${oversaetFejl(String((e as Error)?.message ?? e))}`);
     }
   }, []);
   const opretUdgave = useCallback(async () => {
@@ -1719,6 +1720,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       return undefined;
     }
   }, [dryRun, role, aarstalOk, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+
+  // »+ Ny kilde« i kildefeltet (R40-05). refresh: false, så den åbne formular ikke forstyrres.
+  const opretNyKilde = useCallback(async ({ titel, slags, aar }: NyKildeInput): Promise<number | 'gemt' | null> => {
+    const res = await run({ art: 'opretKilde', subjektType: 'source', subjektId: '', payload: { titel, slags, aar } }, 'Ny kilde', { refresh: false });
+    if (!res || res.dryRun) return null; // fejlen er vist, og i øvetilstand er intet oprettet
+    const id = res.result != null ? Number(res.result) : null;
+    // Uden id (tabt svar) findes kilden, men den skal vælges på listen i stedet for at blive oprettet igen.
+    if (id == null) visFejl('Ændringen er gemt', 'Kilden er oprettet, men svaret gik tabt. Vælg den på listen »Kilde« i stedet for at oprette den igen.');
+    await hentKilderEfterNyUdgave(id != null ? { id, titel, slags, udgave: null, aar } : undefined);
+    return id ?? 'gemt';
+  }, [run, hentKilderEfterNyUdgave, visFejl]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -2392,6 +2404,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // ============ RENDER ============
   return (
+    <OpretKildeContext.Provider value={role === 'redaktion' ? opretNyKilde : null}>
     <Ramme adresse={adresse} rolle={session.role} bruger={session.email ?? ''} dryRun={dryRun} dryRunLaast={mediaBusy} onDryRun={setDryRun} onLogout={doLogout}>
       <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
@@ -2523,6 +2536,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       {fortrydDialog}
       <UgemtDialog />
     </Ramme>
+    </OpretKildeContext.Provider>
   );
 
   // ---- Personers OCR-kvalitetsark (Task 9b) ----
@@ -3622,7 +3636,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('add:' + f.factId + ':d', f.felt)}
                 {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} ugemtNoegle={tilfoejNoegle(addingFact ?? 0)} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde faktatype={faktatype} skjult={skjult} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
@@ -3647,7 +3661,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} ugemtNoegle={nyOplysningNoegle(addingNyFelt?.pid ?? '', addingNyFelt?.felt ?? '')} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde faktatype={faktatype} skjult={skjult} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
@@ -3754,7 +3768,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
               { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
             {binder
-              ? <KildeFelt personkilde={{ faktatype: f.faktatype, skjult: skjultForLaesere(pid) }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+              ? <KildeFelt personkilde={{ faktatype: f.faktatype, skjult: skjultForLaesere(pid) }} sources={sources} kildelisteFejl={kildelisteFejl} ugemtNoegle={oplysningNoegle(editingAssert ?? 0)} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
               : <FritekstKilde faktatype={f.faktatype} skjult={skjultForLaesere(pid)} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
             </fieldset>

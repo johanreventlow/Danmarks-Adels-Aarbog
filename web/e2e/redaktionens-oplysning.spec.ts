@@ -103,3 +103,45 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     expect(mock.ukendte).toEqual([]);
   });
 }
+
+// R40-05: kilden findes ikke på listen endnu. Den oprettes i det åbne vindue, vælges og gemmes med oplysningen, som beholder sit indhold.
+for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['telefon', { width: 390, height: 844 }]] as const) {
+  test(`ny_kilde_oprettes_og_ses_paa_siden, ${navn}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const mock = await mockRedaktion(page);
+    tilfoejSamletPerson(mock);
+    medBegravelser(mock);
+    tilladRet(mock);
+    mock.tillad.red_opret_kilde = () => {
+      mock.tabeller.source = [...mock.tabeller.source, KIRKEBOG];
+      return { body: KIRKEBOG.id };
+    };
+    await medPersonside(page, mock);
+    await logIndSomRedaktoer(page, `/redaktion/person/${SAMLET.ny}/samlet`);
+
+    await page.getByRole('button', { name: 'Ret Begravet', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Ret: Begravet' });
+    await panel.getByRole('radio', { name: 'Jeg har en bedre oplysning' }).check();
+    await panel.getByLabel('Oplysning', { exact: true }).fill(DATO.redaktionens);
+    await panel.getByRole('button', { name: '+ Ny kilde' }).click();
+    await panel.getByLabel('Titel, som læserne skal se den').fill(KIRKEBOG.titel);
+    const gruppe = panel.getByRole('group', { name: 'Ny kilde' });
+    const b = (await gruppe.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(viewport.width);
+    await panel.getByRole('button', { name: 'Opret kilden' }).click();
+    await expect(panel.getByLabel('Kilde', { exact: true })).toHaveValue(String(KIRKEBOG.id));
+    await expect(panel.getByLabel('Oplysning', { exact: true })).toHaveValue(DATO.redaktionens);
+    await panel.getByLabel('Trykt side').fill('12');
+    await panel.getByRole('button', { name: 'Gem', exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_opret_kilde', 'red_edit_oplysning']);
+    expect(mock.skrivninger[0].body).toMatchObject({ p_titel: KIRKEBOG.titel, p_slags: 'kirkebog' });
+    expect(mock.skrivninger[1].body).toMatchObject({ p_source_id: KIRKEBOG.id, p_side_trykt: '12' });
+
+    await page.goto(`/person/${SAMLET.ny}`);
+    await expect(oplysning(page)).toBeVisible({ timeout: 10_000 });
+    await staarUnder(page, DATO.ny, `Kilde: ${KIRKEBOG.titel}, s. 12`);
+    expect(mock.ukendte).toEqual([]);
+  });
+}

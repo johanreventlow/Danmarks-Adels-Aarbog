@@ -146,7 +146,8 @@ const TEKSTER: Record<Art, Lav> = {
   ikkeSammeSom: fast('Personerne er markeret som forskellige', 'markere to personer som forskellige'),
   fjernIkkeSammeSom: fast('Markeringen som forskellige personer fjernet', 'fjerne markeringen som forskellige personer'),
   // Udgaver og publicering
-  opretKilde: fast('Ny udgave oprettet', 'oprette en ny udgave'),
+  opretKilde: (c) => (c.payload?.slags === 'DAA-udgave' ? { udfoert: 'Ny udgave oprettet', villeGoere: 'oprette en ny udgave' }
+    : { udfoert: 'Ny kilde oprettet', villeGoere: 'oprette en ny kilde' }),
   publicerPersoner: publicering('Personer publiceret', 'publicere de valgte personer'),
   publicerUdgave: publicering('Udgaven publiceret', 'publicere hele udgaven'),
   // Godser, hverv og steder

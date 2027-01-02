@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // #389: KildeFelt — bog, trykt side, bogens ord / min vurdering og note. Komponenten er ren (ingen supabase).
-import { fireEvent, render, screen, cleanup } from '@testing-library/react';
+import { fireEvent, render, screen, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from '../KildeFelt';
+import { ugemteFormularer } from '../../data/ugemt';
+import { OpretKildeContext } from '../NyKilde';
 import type { SourceRow } from '../../data/redaktionRead';
 
 afterEach(cleanup);
@@ -190,5 +192,65 @@ describe('to_tekster_ved_kildefelt', () => {
     vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });
     expect(screen.queryByText(/^Læserne ser/)).toBeNull();
     expect(screen.getByLabelText('Note (offentlig — ingen interne bemærkninger)')).toBeTruthy();
+  });
+});
+
+describe('»+ Ny kilde« (R40-05)', () => {
+  const medVaert = (opret: (k: unknown) => Promise<number | 'gemt' | null>, over: Partial<Parameters<typeof KildeFelt>[0]> = {}) => {
+    const onChange = vi.fn();
+    render(<OpretKildeContext.Provider value={opret}><KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, note: 'nr. 5' }} onChange={onChange} {...over} /></OpretKildeContext.Provider>);
+    return onChange;
+  };
+  const udfyld = () => {
+    fireEvent.click(screen.getByRole('button', { name: '+ Ny kilde' }));
+    fireEvent.change(screen.getByLabelText('Titel, som læserne skal se den'), { target: { value: ' Opdigtet skifte ' } });
+    fireEvent.change(screen.getByLabelText('Slags'), { target: { value: 'skifte' } });
+  };
+  it('opretter kilden, vælger den og beholder noten', async () => {
+    const opret = vi.fn().mockResolvedValue(77);
+    const onChange = medVaert(opret);
+    udfyld();
+    fireEvent.change(screen.getByLabelText('År (valgfrit)'), { target: { value: '1750' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Opret kilden' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ ...TOM_KILDE, sourceId: 77, note: 'nr. 5' }));
+    expect(opret).toHaveBeenCalledWith({ titel: 'Opdigtet skifte', slags: 'skifte', aar: 1750 });
+    expect(screen.queryByLabelText('Slags')).toBeNull();
+  });
+  it('uden et id (fejl eller øvetilstand) bliver det skrevne stående', async () => {
+    const onChange = medVaert(vi.fn().mockResolvedValue(null));
+    udfyld();
+    fireEvent.click(screen.getByRole('button', { name: 'Opret kilden' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Opret kilden' }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText('Titel, som læserne skal se den') as HTMLInputElement).value).toBe(' Opdigtet skifte ');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it('gik svaret tabt, lukkes formularen, så kilden ikke oprettes igen, og intet vælges', async () => {
+    const onChange = medVaert(vi.fn().mockResolvedValue('gemt'));
+    udfyld();
+    fireEvent.click(screen.getByRole('button', { name: 'Opret kilden' }));
+    await waitFor(() => expect(screen.queryByLabelText('Slags')).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it('en halvskrevet kilde hører til formularens nøgle, så der spørges, før formularen skiftes', () => {
+    medVaert(vi.fn(), { ugemtNoegle: 'familie:5:dato' });
+    udfyld();
+    expect(ugemteFormularer('familie:5').map((f) => f.navn)).toEqual(['Ny kilde']);
+    fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+    expect(ugemteFormularer()).toEqual([]);
+  });
+  it('kræver en titel og et rigtigt årstal', () => {
+    medVaert(vi.fn());
+    fireEvent.click(screen.getByRole('button', { name: '+ Ny kilde' }));
+    const knap = () => (screen.getByRole('button', { name: 'Opret kilden' }) as HTMLButtonElement).disabled;
+    expect(knap()).toBe(true);
+    fireEvent.change(screen.getByLabelText('Titel, som læserne skal se den'), { target: { value: 'Opdigtet bog' } });
+    expect(knap()).toBe(false);
+    fireEvent.change(screen.getByLabelText('År (valgfrit)'), { target: { value: 'ca. 17' } });
+    expect(knap()).toBe(true);
+  });
+  it('vises ikke uden en vært og ikke, hvor kun en bog kan vælges', () => {
+    vis();
+    medVaert(vi.fn(), { kunBog: true });
+    expect(screen.queryByRole('button', { name: '+ Ny kilde' })).toBeNull();
   });
 });

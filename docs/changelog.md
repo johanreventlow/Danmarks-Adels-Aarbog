@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — »+ Ny kilde« i Redaktionen (#552, R40-05)
+
+En kirkebog, et skifte, en bog, en artikel eller et andet arkivstykke kan nu registreres dér, hvor man vælger kilde til en oplysning, og bliver valgt med det samme. Før kunne man kun skrive
+en note, og læserne så »Redaktionens oplysning« uden kilde. Gælder ikke embeder, skrivemåder og ejerforhold, hvor ordene altid er bogens. Kun web, ingen databaseændring.
+
 ## 2027-01-02 — »Det er min forfar« på web
 
 Den, der ikke selv står i Aarbogen, kan nu vælge sin nærmeste forfar på Min side, som i appen. Stamtræet, kortet, »Er vi i familie?« og personsiderne tager udgangspunkt i forfaren og siger »din forfar«,
