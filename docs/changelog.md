@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — »Forældre ukendt« står under »Familie« i Redaktionen (#552, R40-03)
+
+Feltet stod øverst på alle personer og kunne gemmes uden et spørgsmål, også når forældrene var registreret. Nu står det under »Familie«, og har personen forældre, spørger siden først og nævner dem.
+Kun web, ingen databaseændring.
+
 ## 2027-01-02 — Ny menu og forside, og kort og stamtræ som i de godkendte prøver
 
 Menuen er nu **Slægter · Stamtræ · Kort · Søg** i samme rækkefølge på web og i appen. `/slaegter` viser alle slægter, og forsiden viser højst seks: dem, man følger, derefter dem, man senest har

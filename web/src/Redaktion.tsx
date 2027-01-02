@@ -2756,7 +2756,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
         <PanelGraense navn="Forældre" noegle={p.id}>
-        <ForaeldreUkendtControl key={`ukendt-${p.id}`} personId={p.id} skjult={skjultForLaesere(p.id)} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl key={`paastande-${p.id}`} personId={p.id} run={run} sammeSom={sammeSom} koblinger={sammeSomHentning} hentKoblinger={() => hentSammeSomIgen(p.id)} />
         </PanelGraense>
 
@@ -3927,6 +3926,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             </>
           )}
         </div>
+        {/* key: ny person = nyt kildefelt, som øverst (#389). */}
+        <PanelGraense navn="Forældre ukendt" noegle={pid}>
+        <ForaeldreUkendtControl key={`ukendt-${pid}`} personId={pid} skjult={skjultForLaesere(pid)} foraeldre={familie && familie.somBarn.flatMap((sb) => sb.foraeldre.map((f) => f.navn))} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
+        </PanelGraense>
 
         <div style={sectionHeader(24)}>Embeder & godser</div>
         <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' }}>
@@ -4592,8 +4595,10 @@ function HentFejlLinje({ onProevIgen, style, children }: { onProevIgen: () => vo
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
-  personId: string; skjult: boolean; // læserne kan ikke se personen, eller det vides ikke
+function ForaeldreUkendtControl({ personId, foraeldre, skjult, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
+  personId: string;
+  foraeldre: string[] | null; // navnene på dem, der er registreret på denne post; null = hentes
+  skjult: boolean; // læserne kan ikke se personen, eller det vides ikke
   revision: number; // stiger efter en fortrydelse: markeringen hentes igen
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
   spoerg: (valg: BekraeftValg) => void;
@@ -4641,7 +4646,7 @@ function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sourc
   }, [personId, reloadKey, revision, binder]);
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
   const genindlaes = () => setReloadKey((k) => k + 1);
-  const klar = (!binder || kildeValgKlar(kilde, sources)) && !gemmer;
+  const klar = (!binder || kildeValgKlar(kilde, sources)) && !gemmer && foraeldre !== null;
   const marker = async () => {
     if (!klar || gemmerRef.current) return;
     gemmerRef.current = true; setGemmer(true); setKildeFejl('');
@@ -4655,6 +4660,16 @@ function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sourc
     } finally {
       gemmerRef.current = false; setGemmer(false);
     }
+  };
+  // Har personen forældre, ville markeringen modsige siden: spørg først (R40-03). En markering, der findes, rettes uden spørgsmål.
+  const vilMarkere = () => {
+    if (!klar) return;
+    if (mk || !foraeldre?.length) { void marker(); return; }
+    spoerg({
+      titel: 'Personen har allerede forældre. Markér alligevel?',
+      tekst: <>{bekraeftLinje('Registrerede forældre', foraeldre.join(' og '))}{bekraeftLinje('Markeres som', gradeLabel(grade))}<div style={{ marginTop: 6 }}>Forældrene bliver stående på siden.</div></>,
+      knap: 'Markér alligevel', fortrydelse: kanFortrydesTekst('red_upsert_fakta'), udfoer: marker,
+    });
   };
   // Den gemte markerings kilde: en bundet citation vises som bog + trykt side (+ note), ellers friteksten som før.
   const mkBog = mk?.kildeSourceId != null ? sources.find((s) => s.id === mk.kildeSourceId) : undefined;
@@ -4708,7 +4723,7 @@ function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sourc
                 style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           </fieldset>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>
-            <div onClick={() => { void marker(); }} aria-disabled={!klar} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>{mk ? 'Opdatér' : 'Markér'}</div>
+            <div onClick={vilMarkere} aria-disabled={!klar} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>{mk ? 'Opdatér' : 'Markér'}</div>
             {mk && <button type="button" onClick={fjern} aria-label="Fjern markeringen af forældre ukendt" style={{ fontSize: 13, fontWeight: 600, color: T.danger, background: 'transparent', fontFamily: 'inherit', border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</button>}
           </div>
         </>
