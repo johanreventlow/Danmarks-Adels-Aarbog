@@ -4,7 +4,7 @@ import { Colors, NavigationSize } from '../../theme/tokens';
 import {
   indlejr, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
 } from '../geoMapHtml';
-import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './daaKortProtokol';
+import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM, MAKS_VAABEN } from './daaKortProtokol';
 
 // Overblikkets klynger er større end de almindelige, så der højst står en håndfuld på en telefon.
 const OVERBLIK_RADIUS_PX = 70;
@@ -40,6 +40,13 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   const GODSER_MAX = ${GODSER_MAX_ZOOM};
   // Lagene, der tegner alt; under overblikket venter de, til man er tæt på.
   const ALT_LAG = ['${SKYGGE_ID}', 'kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => 'kort-minitegn-' + l)];
+  // Våbnene over stederne: billedets navn er »vaaben-<version>-« og ét tegn pr. plads, så slægter på samme sted står side om side.
+  const VAABEN = ${indlejr(Array.from({ length: MAKS_VAABEN }, (_, i) => `v${i}`))};
+  const VAABEN_PX = 22;
+  const vaabenBillede = (v) => ['concat', 'vaaben-' + v + '-', ...VAABEN.map((p) => ['case', ['boolean', ['get', p], false], '1', '0'])];
+  const antalVaaben = ['+', ...VAABEN.map((p) => ['case', ['boolean', ['get', p], false], 1, 0])];
+  let vaaben = [];
+  let vaabenVersion = 0;
   const klyngeTekst = (visTal) => visTal ? ['to-string', ['get', 'point_count']] : '';
   const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
   const erSamlet = ['==', ['get', 'art'], 'samlet'];
@@ -54,6 +61,41 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   });
   ${traeRegistreringJs()}
   ${seglRegistreringJs()}
+
+  function tegnVaaben(id) {
+    const [, v, flag] = id.split('-');
+    const valgte = Number(v) === vaabenVersion ? vaaben.filter((_, i) => flag[i] === '1') : [];
+    if (valgte.length === 0) return;
+    // Et billede, der endnu hentes, tegnes ved et senere kald; kortet spørger igen, når laget genberegnes.
+    Promise.all(valgte.map((x) => x.billede)).then((billeder) => {
+      if (Number(v) !== vaabenVersion || map.hasImage(id)) return;
+      const px = VAABEN_PX * 2;
+      const c = document.createElement('canvas');
+      c.width = px * billeder.length; c.height = px;
+      const g = c.getContext('2d');
+      billeder.forEach((img, i) => {
+        if (img) {
+          const skala = Math.min(px / img.width, px / img.height);
+          g.drawImage(img, i * px + (px - img.width * skala) / 2, (px - img.height * skala) / 2, img.width * skala, img.height * skala);
+          return;
+        }
+        g.fillStyle = '${Colors.surfaceRaised}'; g.strokeStyle = '${Colors.bordeaux}'; g.lineWidth = 2;
+        g.beginPath(); g.arc((i + 0.5) * px, px / 2, px / 2 - 2, 0, 2 * Math.PI); g.fill(); g.stroke();
+        g.fillStyle = '${Colors.ink}'; g.font = '24px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText((valgte[i].navn || '?')[0], (i + 0.5) * px, px / 2 + 1);
+      });
+      map.addImage(id, g.getImageData(0, 0, c.width, px), { pixelRatio: 2 });
+    });
+  }
+  map.on('styleimagemissing', ({ id }) => { if (id.startsWith('vaaben-')) tegnVaaben(id); });
+  // crossOrigin: uden den må billedet ikke læses tilbage fra lærredet. Kan det ikke hentes, står bogstavet.
+  const hentBillede = (uri) => uri ? new Promise((klar) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => klar(img);
+    img.onerror = () => klar(null);
+    img.src = uri;
+  }) : Promise.resolve(null);
 
   const send = (besked) => window.ReactNativeWebView?.postMessage(JSON.stringify(besked));
   const geojson = (features = []) => ({ type: 'FeatureCollection', features });
@@ -158,6 +200,12 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         visOverblik(besked.overblik, almindelige);
         break;
       }
+      case 'vaaben':
+        vaaben = besked.vaaben.slice(0, VAABEN.length).map(({ navn, uri }) => ({ navn, billede: hentBillede(uri) }));
+        vaabenVersion += 1;
+        map.setLayoutProperty('kort-vaaben', 'icon-image', vaabenBillede(vaabenVersion));
+        map.setLayoutProperty('kort-vaaben', 'visibility', vaaben.length ? 'visible' : 'none');
+        break;
       case 'valgt':
         for (const lag of ['kort-steder', 'kort-graa', 'kort-mellem', 'kort-graa-mellem']) {
           map.setLayoutProperty(lag, 'icon-size', storrelseMedValg(besked.noegle));
@@ -263,6 +311,8 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   map.on('load', () => {
     map.addSource('kort-steder', {
       type: 'geojson', data: geojson(), cluster: true, clusterRadius: ${KLYNGE_RADIUS_PX}, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
+      // En klynge bærer våbnene for alle sine steder.
+      clusterProperties: Object.fromEntries(VAABEN.map((p) => [p, ['any', ['boolean', ['get', p], false]]])),
     });
     map.addSource('kort-graa', { type: 'geojson', data: geojson(), cluster: false });
     map.addSource('kort-landsdele', { type: 'geojson', data: geojson() });
@@ -279,6 +329,10 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     // Grå steder under klynger og steder, så et gråt sted aldrig skygger for et synligt.
     map.addLayer({ id: 'kort-graa', type: 'symbol', source: 'kort-graa',
       layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), ...OVERLAP } });
+    // Under stedernes tegn, så et våben aldrig dækker naboens tal. Steder, hvor flere slægter mødes, kommer først, når pladsen er trang.
+    map.addLayer({ id: 'kort-vaaben', type: 'symbol', source: 'kort-steder', filter: ['>', antalVaaben, 0],
+      layout: { visibility: 'none', 'icon-image': vaabenBillede(0), 'icon-anchor': 'bottom', 'icon-offset': [0, -13],
+        'symbol-sort-key': ['-', antalVaaben], 'icon-size': ['case', ['>', antalVaaben, 1], 1.2, 1] } });
     map.addLayer({ id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
       layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': klyngeTekst(true), ...kortskrift, 'text-size': 12, ...OVERLAP },
       paint: { 'text-color': '#fff' } });

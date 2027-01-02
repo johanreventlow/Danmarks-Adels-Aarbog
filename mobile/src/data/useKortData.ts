@@ -1,4 +1,4 @@
-import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, valgteSlaegtersGeo, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
+import { EMPTY_GEO, KORT_LAG, kortetsVaaben, kortkreds, kredsensGeo, lagFor, type Kortkreds, samlKortSteder, valgteSlaegtersGeo, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { harRigtigeData, useStore } from '../store/useStore';
@@ -7,16 +7,20 @@ import { filtrerKortPunkter, passerTilKortPeriode, STANDARD_KORTFILTRE, type Kor
 import { personensPunkter } from './kortSoegning';
 
 const INGEN_STEDER: KortSted[] = [];
+const INGEN_VAABEN: readonly string[] = [];
 
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
-export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null; slug?: string }): {
+export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null; kreds?: Kortkreds; slug?: string }): {
   status: KortStatus; steder: KortSted[]; lagtal: Record<KortLag, number>; tomMedAlleLag: boolean;
   indhold: (noegle: string) => StedIndhold | null;
   spaend: AarSpaend[]; antalUdenAar: (periode: Periode) => number;
   genhent: () => void; fokus: { personId: string; navn: string } | null;
+  vaaben: readonly string[]; // slægterne, hvis våben står på kortet (slug)
 } {
-  const { filtre = STANDARD_KORTFILTRE, fokusPerson = null, slug } = opts ?? {};
+  const { filtre = STANDARD_KORTFILTRE, fokusPerson = null, kreds = 'egne', slug } = opts ?? {};
+  // Kun personens egne steder vises som en livsrejse; anernes kort er et almindeligt kort med mange personer.
+  const egen = kreds === 'egne' ? fokusPerson : null;
   const { slaegter: valgteSlaegter, linje, lag, visUdenAar } = filtre;
   const fra = filtre.periode?.fra;
   const til = filtre.periode?.til;
@@ -45,9 +49,11 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const grundPunkter = useMemo(() => {
     if (fokusPerson === null) return geo.points;
     if (!fokus) return EMPTY_GEO.points;
+    // Aner går på tværs af slægter, så de valgte slægter og slægtens egen side begrænser dem ikke.
+    if (kreds !== 'egne') return model ? kredsensGeo(heleGeo, kortkreds(model, fokus.personId, kreds), aux?.estateList ?? [], model).points : EMPTY_GEO.points;
     if (!aux) return geo.byPerson[fokus.personId] ?? EMPTY_GEO.points;
     return personensPunkter(fokus.personId, geo, aux);
-  }, [geo, aux, fokusPerson, fokus]);
+  }, [geo, heleGeo, model, aux, fokusPerson, fokus, kreds]);
   const spaend = useMemo(() => grundPunkter.flatMap((p) => p.aar), [grundPunkter]);
   // Kun linjen filtrerer her (ikke lagene), så lagtallene ikke ændrer sig, når et lag slås fra.
   const punkterFoerPeriode = useMemo(() => {
@@ -59,10 +65,18 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
     () => samlKortSteder(punkterFoerPeriode, { lag, periode, visUdenAar }),
     [punkterFoerPeriode, lag, periode, visUdenAar],
   );
-  const steder = useMemo(
-    () => rigtigeData && model ? kortSteder(samling, fokusPerson === null) : INGEN_STEDER,
-    [rigtigeData, model, samling, fokusPerson],
+  const alleSteder = useMemo(
+    () => rigtigeData && model ? kortSteder(samling, egen === null) : INGEN_STEDER,
+    [rigtigeData, model, samling, egen],
   );
+  // Våbnene står på kortet, når læseren har valgt slægter eller en persons aner; ikke ved Alle slægter.
+  const vaaben = useMemo(() => {
+    const valg = fokusPerson !== null ? (kreds !== 'egne' && model ? { kreds: kortkreds(model, fokusPerson, kreds) } : null)
+      : valgteSlaegter.length > 0 ? { slugs: valgteSlaegter } : null;
+    if (!valg || !model) return null;
+    return kortetsVaaben([...samling.steder, ...samling.graa].map((s) => s.originaler), model, slaegter, aux?.estateList ?? [], valg);
+  }, [fokusPerson, kreds, model, valgteSlaegter, samling, slaegter, aux]);
+  const steder = useMemo(() => vaaben ? alleSteder.map((s, i) => ({ ...s, slugs: vaaben.prSted[i] })) : alleSteder, [alleSteder, vaaben]);
   // Kun når kortet er tomt med nogle lag slået fra: er det også tomt med alle lag, er det perioden, ikke lagene, der er skyld.
   const tomMedAlleLag = useMemo(() => {
     if (steder.length > 0 || lag.length >= KORT_LAG.length) return false;
@@ -95,12 +109,12 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
       const gemt = cache.get(noegle);
       if (gemt !== undefined) return gemt;
       const resultat = stedetsIndholdFraPunkter(
-        punkter, model, aux, periode, stedNavne.get(noegle), samletVedNoegle.get(noegle), fokusPerson ?? undefined,
+        punkter, model, aux, periode, stedNavne.get(noegle), samletVedNoegle.get(noegle), egen ?? undefined,
       );
       cache.set(noegle, resultat);
       return resultat;
     };
-  }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne, samletVedNoegle, fokusPerson]);
+  }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne, samletVedNoegle, egen]);
   const manglerFriskGeo = source === 'cache' && friskFejl && !geoLoaded;
   const genhent = useCallback(() => {
     void (!rigtigeData ? load() : manglerFriskGeo ? genhentFrisk() : genhentGeo());
@@ -111,7 +125,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   else if (!rigtigeData) status = 'offline';
   else if (geoFejl || manglerFriskGeo) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
-  return { status, steder, lagtal: samling.lagtal, tomMedAlleLag, indhold, genhent, fokus, spaend, antalUdenAar };
+  return { status, steder, lagtal: samling.lagtal, tomMedAlleLag, indhold, genhent, fokus, spaend, antalUdenAar, vaaben: vaaben?.slugs ?? INGEN_VAABEN };
 }
 
 export function useValgtSted(steder: KortSted[]): [string | null, (n: string | null) => void] {

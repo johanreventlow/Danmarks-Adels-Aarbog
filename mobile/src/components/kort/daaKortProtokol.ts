@@ -3,12 +3,16 @@ import type { KortStedEgenskaber } from '@daa/core';
 type Bbox = [number, number, number, number];
 /** Det rolige overblik over alle slægter: tal pr. landsdel langt ude, derefter få store klynger (kun godser, når kunGodser). */
 export type KortOverblik = { kunGodser: boolean; landsdele: { id: string; navn: string; lat: number; lon: number; antal: number }[] };
+/** Kortets våben (højst fire): plads n svarer til stedernes flag v<n>. uri null = slægten har intet billede, og bogstavet står i stedet. */
+export type KortVaaben = { navn: string; uri: string | null };
+export const MAKS_VAABEN = 4;
 type Placering = { lat: number; lon: number; noejagtighedM: number | null };
 
 export type TilKort =
   | { t: 'steder'; v: number; visTal: boolean; forklaring: boolean;
     skygger: { lat: number; lon: number }[]; skyggeForklaring: boolean; overblik: KortOverblik | null;
-    steder: (KortStedEgenskaber & { lat: number; lon: number })[] }
+    steder: (KortStedEgenskaber & { lat: number; lon: number } & Partial<Record<`v${number}`, boolean>>)[] }
+  | { t: 'vaaben'; vaaben: KortVaaben[] }
   | { t: 'valgt'; noegle: string | null }
   | { t: 'placering'; her: Placering | null }
   | { t: 'padding'; bund: number }

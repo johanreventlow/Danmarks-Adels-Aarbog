@@ -9,9 +9,10 @@ import { BookmarkIcon } from '../BookmarkIcon';
 import { AabnMenu } from '../TabTopBar';
 import { Mono } from '../Typography';
 
-export function KortKnapper({ fane, onTilbage, onFind, finder, bundPadding }: {
+export function KortKnapper({ fane, onTilbage, onForrige, onFind, finder, bundPadding }: {
   fane: boolean;
   onTilbage(): void;
+  onForrige?: () => void; // udeladt, når der ikke er et tidligere udsnit at vende tilbage til
   onFind(): void;
   finder: boolean;
   bundPadding: number;
@@ -50,6 +51,12 @@ export function KortKnapper({ fane, onTilbage, onFind, finder, bundPadding }: {
           )}
         </Pressable>
       </View>
+      {onForrige && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Tilbage til det forrige på kortet" onPress={onForrige}
+          style={[styles.knap, { position: 'absolute', left: left + Space[3], bottom: bundPadding + Space[3] }]}>
+          <Ionicons name="arrow-undo-outline" size={NavigationSize.smallCrest} color={Colors.bordeaux} />
+        </Pressable>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Min placering"

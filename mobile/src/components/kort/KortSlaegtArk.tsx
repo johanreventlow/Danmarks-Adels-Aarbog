@@ -8,9 +8,10 @@ import { Body, BtnLabel, Serif } from '../Typography';
 import { arkStyles as styles, ValgRaekke } from './LinjeArk';
 
 /** Kortets valg af slægter: ingen valgte er alle slægter. Et tryk slår slægten til eller fra, og arket bliver stående. */
-export function KortSlaegtArk({ slaegter, valgte, onValgte, onLuk }: {
+export function KortSlaegtArk({ slaegter, valgte, aner, onValgte, onLuk }: {
   slaegter: readonly Slaegt[];
   valgte: readonly string[];
+  aner?: { navn: string; valgt: boolean; onVaelg(): void }; // genvej til læserens aner; udeladt uden et udgangspunkt
   onValgte(slugs: string[]): void;
   onLuk(): void;
 }) {
@@ -35,7 +36,8 @@ export function KortSlaegtArk({ slaegter, valgte, onValgte, onLuk }: {
               value={tekst} onChangeText={saetTekst} autoCorrect={false} style={[styles.raekke, egne.felt]} />
           )}
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.liste}>
-            <ValgRaekke navn="Alle slægter" valgt={valgte.length === 0} onTryk={() => onValgte([])} />
+            <ValgRaekke navn="Alle slægter" valgt={valgte.length === 0 && !aner?.valgt} onTryk={() => onValgte([])} />
+            {aner && <ValgRaekke navn={aner.navn} valgt={aner.valgt} onTryk={() => { aner.onVaelg(); onLuk(); }} />}
             {vist.map(({ slug, navn, ikkeUdgivet }) => {
               const valgt = valgte.includes(slug);
               return (
