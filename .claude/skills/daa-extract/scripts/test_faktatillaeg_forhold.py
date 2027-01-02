@@ -211,6 +211,7 @@ def test_pakkens_mappe_maa_ikke_ligge_i_et_git_trae(sag, tmp_path, capsys):
     byg(sag, tmp_path, capsys)
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     args = ["--tillaeg", str(tmp_path / "mappe/ark.json"), "--forslag", str(tmp_path / "mappe/forslag.json"), "--ud-mappe"]
+    args[:0] = ["--ark-sha256", hashlib.sha256((tmp_path / "mappe/ark.json").read_bytes()).hexdigest()]
     assert tp.cli([*args, str(tmp_path / "repo/pakke")]) == 2 and not (tmp_path / "repo/pakke").exists()
     assert tp.cli([*args, str(tmp_path / "pakke")]) == 0
 
@@ -376,3 +377,31 @@ def test_en_rettet_plan_med_rettet_sum_stopper(sag, tmp_path, capsys, aendr, kod
     args = sag.laeg(tmp_path)
     ret_plan(tmp_path, aendr)
     assert fa.main(args, sag.psql) == 2 and capsys.readouterr().err.strip() == kode and intet_ark(tmp_path)
+
+
+# ---------------------------------------------------------------- arkets sum til pakken
+
+def pakke_args(tmp_path, ud="pakke"):
+    return ["--tillaeg", str(tmp_path / "mappe/ark.json"), "--forslag", str(tmp_path / "mappe/forslag.json"), "--ud-mappe", str(tmp_path / ud)]
+
+
+def arkets_sum(tmp_path):
+    return hashlib.sha256((tmp_path / "mappe" / "ark.json").read_bytes()).hexdigest()
+
+
+def test_arkbyggeren_skriver_arkets_sum_til_skaermen(sag, tmp_path, capsys):
+    _, r, _ = koer(sag, tmp_path, capsys)
+    assert r["ark_json_sha256"] == arkets_sum(tmp_path)
+
+
+@pytest.mark.parametrize("formaal", [[], ["--fortryd"]])
+def test_pakken_med_forhold_kraever_arkets_sum(sag, tmp_path, capsys, formaal):
+    byg(sag, tmp_path, capsys)
+    if formaal:
+        d = sag.forslag()
+        d["import"] |= {"status": "publiceret", "ark_sha256": arkets_sum(tmp_path)}
+        (tmp_path / "mappe" / "forslag.json").write_text(json.dumps(d, ensure_ascii=False))
+    for mere, kode in (([], "TILLAEG_ARK_SUM_MANGLER"), (["--ark-sha256", "0" * 64], "TILLAEG_ARK_SUM_AFVIGER"), (["--ark-sha256", ""], "TILLAEG_ARK_SUM_AFVIGER")):
+        assert tp.cli([*pakke_args(tmp_path), *formaal, *mere]) == 2
+        assert json.loads(capsys.readouterr().err)["fejl"] == kode and not (tmp_path / "pakke").exists()
+    assert tp.cli([*pakke_args(tmp_path), *formaal, "--ark-sha256", arkets_sum(tmp_path)]) == 0

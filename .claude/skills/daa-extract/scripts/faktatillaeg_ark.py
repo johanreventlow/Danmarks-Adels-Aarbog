@@ -29,6 +29,7 @@ Filerne i --mappe er da:
   der er åbne kort. Med en eneste konflikt skrives intet ark.
 - forhold.json: hvert forhold, som serveren læser det. Se filen, før arket bruges.
 - nye-godser-sted.json: de nye godser, hvor bogen nævner et sted, til redaktøren.
+Skrives ark.json, står dets sum på skærmen (ark_json_sha256). Den gives til pakken: build_import_manifest.py --tillaeg … --ark-sha256 <sum>.
 
 Skærmen viser kun koder og antal. Filerne rummer bogens ord og skrives med 0600 uden for git.
 """
@@ -437,12 +438,14 @@ def datolinjer(oplysninger: list, kun_sammenhaeng: bool = False) -> str:
     return "[\n" + "".join(f"{x},\n" for x in linjer[:-1]) + "".join(f"{x}\n" for x in linjer[-1:]) + "]\n"
 
 
-def _skriv_ark(ud_ark: Path, oplysninger: list, grunde: dict, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None", nye_maal: list = ()) -> None:
+def _skriv_ark(ud_ark: Path, oplysninger: list, grunde: dict, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None", nye_maal: list = ()) -> str:
+    """Skriver ark.json og giver dets sum."""
     dispositioner = sorted(({"noegle": f"{f['noegle']}#{f['value_sha256']}", "praedikat": f["praedikat"], "grund": grunde[f["noegle"]]}
                             for f in data["forslag"] if f["noegle"] in grunde), key=lambda d: d["noegle"])
     tekst = json.dumps(byg_ark(oplysninger, dispositioner, binding, data, ark_sha, afgoerelser_sha, nye_maal), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     tillaeg_pakke.byg(tekst.encode(), data)   # pakkens egne stopregler, før arket ligger der
     write_private_replace(ud_ark, tekst)
+    return fb._sha(tekst.encode())
 
 
 def _json_fil(v: object) -> str:
@@ -481,7 +484,7 @@ def _l3(ud: dict, mappe: Path, plan: dict, skrives: list, forslag: dict, grunde:
     if kort:
         write_private_replace(ud["kort.json"], _json_fil(kort))
     elif data is not None and not konflikter:
-        _skriv_ark(ud["ark.json"], oplysninger, grunde, binding, data, ark_sha, afgoerelser_sha, nye_maal)
+        rapport["ark_json_sha256"] = _skriv_ark(ud["ark.json"], oplysninger, grunde, binding, data, ark_sha, afgoerelser_sha, nye_maal)
     return rapport, kort
 
 

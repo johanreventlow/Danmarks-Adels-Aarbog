@@ -1,6 +1,6 @@
 """Bygger pakken til `apply_reimport.R --tillaeg` af det godkendte ark (#883 opgave 11a). Et tillæg skriver på personer og familier fra en udgivet import.
 
-  python3 build_import_manifest.py --tillaeg <ark.json> --forslag <forslag.json> --ud-mappe <ny mappe> [--fortryd]
+  python3 build_import_manifest.py --tillaeg <ark.json> --forslag <forslag.json> --ud-mappe <ny mappe> [--fortryd] [--ark-sha256 <sum>]
 
 `forslag.json` er svaret fra tillaeg_forslag.sql på den base, arket er lavet af. Mappen får ét manifest pr. batch og `pakke.json`, der binder dem:
 {import_id, formaal, maal, ark_sha256, tilstand, manifester:[{sti, sha256, preview_sha256, autorisation}], forventet_vaekst}. Autorisationerne er tomme,
@@ -701,13 +701,18 @@ def cli(argv: list) -> int:
     for navn in ("--tillaeg", "--forslag", "--ud-mappe"):
         ap.add_argument(navn, required=True)
     ap.add_argument("--fortryd", action="store_true")
+    ap.add_argument("--ark-sha256", help="den sum, faktatillaeg_ark.py skrev til skærmen; kræves, når arket har forhold")
     ap.add_argument("--virkning", help="fortrydelsens egne målte tal (kun med --fortryd)")
     a = ap.parse_args(argv)
     try:
         ark, _ = _json(a.tillaeg)
+        forhold = json.loads(ark).get("forhold")
+        # Arket ligger i en mappe, der kan rettes i hånden: et ark med forhold skal være netop det, arkbyggeren skrev.
+        krav(a.ark_sha256 is not None or not forhold, "TILLAEG_ARK_SUM_MANGLER", "et ark med forhold kræver --ark-sha256 med den sum, arkbyggeren skrev")
+        krav(a.ark_sha256 is None or a.ark_sha256 == hashlib.sha256(ark).hexdigest(), "TILLAEG_ARK_SUM_AFVIGER", "arket er ikke det, summen er skrevet for")
         manifester, pakke = byg(ark, _json(a.forslag)[1], "fortryd" if a.fortryd else "udgiv", _json(a.virkning)[1] if a.virkning else None)
         mappe = Path(a.ud_mappe)
-        if json.loads(ark).get("forhold"):   # læste ord og nye navne må aldrig ligge i et git-træ
+        if forhold:   # læste ord og nye navne må aldrig ligge i et git-træ
             check_private_path(mappe / "pakke.json", mappe)
         krav(not mappe.exists(), "MANIFEST_UD_FINDES", "mappen findes i forvejen")
         mappe.mkdir(mode=0o700, parents=True)
