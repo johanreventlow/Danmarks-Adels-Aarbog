@@ -14,7 +14,7 @@ rumme bogens ord og oplysninger om nulevende.
 
 ## Er andre i vejen?
 
-Kør dette før og efter hver af de to første dele. Det læser kun:
+Kør dette før og efter hver af de to første dele, i Supabases SQL-editor eller som en fil med `psql -f` i vinduet **Prod** (2.3 trin 3). I del 1 er det nok at læse de to tal, `--foer` og `--efter` skriver. Det læser kun:
 
 ```sql
 SELECT pid, application_name, state, round(extract(epoch FROM clock_timestamp() - xact_start) / 60) AS minutter
@@ -158,7 +158,7 @@ Kræver projektejerens særskilte ja. Skrivningen er én transaktion på højst 
 - **L3's mappe** med udtræk, plan og `binding-L3.json`. Den blev lavet, før L2 blev skrevet, og kan ikke laves igen nu.
 - To vinduer i Terminal: **Kopi** og **Prod**. Bland dem ikke sammen.
 
-Skriv først dette i **begge** vinduer, med dine egne stier. Begge mapper skal ligge uden for git:
+Skriv først dette i **begge** vinduer, med dine egne stier. Begge mapper skal ligge uden for git, og stierne må ikke have mellemrum. `L` skal være en **kopi** af L3's mappe; originalen røres ikke:
 
 ```sh
 G=<den godkendte mappe>
@@ -239,7 +239,7 @@ psql -X -q -At -v ON_ERROR_STOP=1 -f tools/praesensliste-import/synlige.sql > $L
 psql -X -q -At -v ON_ERROR_STOP=1 -v l2=$L2 -v l3=$L3 -f tools/tillaeg-l3-ddl/profil.sql > $L/profiler.json
 ```
 
-6. **Prod:** opret importen. Den skriver kun profilen og importens navn, og ingen kan se den. Kør først med `skriv=0` (en prøve, der rulles tilbage), og så den samme linje med `skriv=1`:
+6. **Prod:** opret importen. Den skriver kun profilen og importens navn, og ingen kan se den. Den første kommando finder kilden, den næste er en prøve, der rulles tilbage:
 
 ```sh
 KILDE=$(psql -X -q -At -v ON_ERROR_STOP=1 -v l2=$L2 <<< "SELECT source_id FROM private.creation_import WHERE import_key = :'l2'")
@@ -247,6 +247,12 @@ KILDE=$(psql -X -q -At -v ON_ERROR_STOP=1 -v l2=$L2 <<< "SELECT source_id FROM p
 
 ```sh
 psql -X -q -At -v ON_ERROR_STOP=1 -v noegle=$L3 -v kilde=$KILDE -v aktoer=$DAA_REIMPORT_ACTOR_ID -v profiler="$(<$L/profiler.json)" -v skriv=0 -f tools/praesensliste-import/opret.sql
+```
+
+   **Denne skriver i prod:**
+
+```sh
+psql -X -q -At -v ON_ERROR_STOP=1 -v noegle=$L3 -v kilde=$KILDE -v aktoer=$DAA_REIMPORT_ACTOR_ID -v profiler="$(<$L/profiler.json)" -v skriv=1 -f tools/praesensliste-import/opret.sql
 ```
 
 7. Tag et dump med importen i. Scriptet skriver filens navn:
@@ -301,7 +307,10 @@ python3 $S/faktatillaeg_ark.py --godkendt $G --mappe $L --leverance L3
 
    - **`FAKTATILLAEG_ARK_KORT`:** nogle af bogens udsnit kan nævne en anden person. De står i `kort.json`. Svarene skrives i `afgoerelser.json` under `citater` (og `steder`, når et læst ord står flere steder), hvert kort ord for ord med sit
      `svar` (øverst i `faktatillaeg_ark.py` står formen). Kør kommandoen igen.
-   - **`FAKTATILLAEG_ARK_KONFLIKTER`:** serveren ville stoppe på noget; alt står i `konflikter.json`, fx at et nyt gods nu findes i forvejen. Stop, og vis koderne og antallet.
+     Vælg aldrig et udsnit, der viser en anden persons navn, så det kan misforstås: svaret er den sidste kontrol af, hvad gæster kan læse. Er mappen den, øvelsen blev lavet i, eller er `afgoerelser.json` kopieret
+     fra den, gælder svarene stadig, så længe arket og planen er de samme.
+   - **`FAKTATILLAEG_ARK_KONFLIKTER`:** serveren ville stoppe på noget; alt står i `konflikter.json`, fx at et nyt gods nu findes i forvejen. Stop, og vis koderne og antallet. `PLANEN_BEKRAEFTER` betyder, at forholdet allerede findes
+     fra en anden kilde; det kræver en ny plan og en ny godkendelse. Øvelsen 2/1 2027 gav ingen konflikter.
 
 3. **Se `forhold.json` igennem, før pakken bygges:** hvert forhold, som det bliver gemt, med person, rolle, tid og mål. Programmet kan ikke se, om en rolle er læst forkert. `nye-godser-sted.json` er de nye godser,
    hvor bogen nævner et sted; gem den til redaktøren.
