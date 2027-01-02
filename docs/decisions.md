@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## Slægternes fil på Vercel venter, og redaktøren får også udsnittet (2027-01-02, #622)
+
+- **Filen bygges ikke nu.** Projektejeren er foreløbig den eneste bruger, og en gemt kopi hjælper mest, når mange gæster deler den. Designet
+  (`docs/superpowers/specs/2027-01-02-slaegtens-fil-vercel-622-design.md`) tages op, når siden får rigtige gæster.
+- **Redaktøren henter også kun slægten** på slægtens side og kort. Før var hun undtaget, så den, der brugte siden, mærkede ingen forskel.
+
 ## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
 
 - **Ønsket (projektejeren 2/1):** portrætterne i DAA 1929 (25) og DAA 1948 (6) skæres ud uden billedtekst og kobles til de rigtige personer.

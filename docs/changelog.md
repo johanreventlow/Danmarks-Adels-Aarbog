@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
+
+Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
+personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
+registret. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+
 ## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
 
 Kortet kan vise en persons egne steder, anernes eller anernes med familier, og »Dine aner« er en genvej. Har man valgt slægter eller aner, står våbnene (op til fire) ved stederne; en slægt uden billede

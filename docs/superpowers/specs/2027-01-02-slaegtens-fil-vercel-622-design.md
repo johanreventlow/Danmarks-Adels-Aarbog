@@ -1,6 +1,6 @@
 # Slægtens data gemt på Vercel (#622)
 
-**Status:** forslag til projektejeren, 2/1-2027. Intet er kodet, og intet må kodes, før de to valg nedenfor er truffet.
+**Status:** på hylden 2/1-2027, til siden får rigtige gæster (`docs/decisions.md` 2027-01-02). Intet er kodet, og de to valg nedenfor er ikke truffet.
 
 ## Kort fortalt
 

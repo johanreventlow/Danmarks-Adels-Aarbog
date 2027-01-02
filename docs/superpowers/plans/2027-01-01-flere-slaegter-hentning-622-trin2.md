@@ -16,7 +16,7 @@ indtil deres trin kommer. Ingen ændring i databasen.
 ## Regler for alle opgaver
 
 - Test først. Kun opdigtede data. Én commit pr. opgave, dansk Conventional Commit, `git add <filer>`.
-- Gæster og medlemmer bruger udsnittet. **Redaktøren beholder hele registret,** og findes hele registret allerede i hukommelsen, bruges det.
+- Alle læsere bruger udsnittet, også redaktøren (rettet 2/1-2027: hun er den eneste, der bruger siden nu, og databasen svarer hende med det, kun hun ser). Findes hele registret allerede i hukommelsen, bruges det.
 - Kun når databasen ikke kender funktionen (`erUkendtFunktion`), hentes hele registret i stedet. Enhver anden fejl giver ét genforsøg og derefter »Prøv igen«.
 - `null` fra databasen betyder »findes ikke« og er ikke en fejl.
 - Et svar må aldrig nå en anden læser end den, det er hentet for: login og logout kasserer både gemte udsnit og svar på vej.
