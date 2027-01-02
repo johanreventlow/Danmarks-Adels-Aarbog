@@ -6,7 +6,8 @@
 {import_id, formaal, maal, ark_sha256, tilstand, manifester:[{sti, sha256, preview_sha256, autorisation}], forventet_vaekst}. Autorisationerne er tomme,
 til de er udstedt (`med_autorisationer`). `ark_sha256` er summen af arkets bytes, så arket skal være præcis den fil, der er godkendt.
 
-Bogens ord står kun i forslagene i basen: manifester og pakke bærer nøgler, id'er, datogrænser og summer. Fejl er koder, nøgler og antal.
+Ord, der står i forslagene i basen, kommer aldrig med: manifester og pakke bærer nøgler, id'er, datogrænser, positioner og summer. To undtagelser, begge for
+godser og embeder (7b L3): navnet på et nyt mål og en læst rolle eller periode, som ikke står i forslagets tekst. Fejl er koder, nøgler og antal.
 """
 from __future__ import annotations
 
@@ -22,14 +23,19 @@ from pathlib import Path
 import build_import_manifest as bim
 from afgoerelsespakke import SCHEMA_VERSION as PAKKE_VERSION
 from decision_sheet_core import SheetError
-from private_io import write_private_new
+from faktatillaeg_opslag import maal_navn_ok, maal_navneform, maal_noegle
+from private_io import check_private_path, write_private_new
 from tillaeg_dato import er_kun_dato
 from validate import derive_date_info
 
 ARK_VERSION, FORSLAG_VERSION = "tillaeg-ark-v1", "tillaeg-forslag-v1"
 ARK_NOEGLER = {"schema_version", "import_id", "import_key", "maal", "afgoerelse_sha256", "vielser_i_kilden", "personer", "dispositioner", "fakta", "vielser", "tilstand"}
 #: Kun et tillæg med nye personer har dem (planens opgave 11). `nye` er serverens kort; `virkning` er de målte tal, familie for familie.
-ARK_VALGFRI = {"profiler", "nye", "virkning"}
+ARK_VALGFRI = {"profiler", "nye", "virkning", "forhold", "nye_maal"}
+#: Godser og embeder (7b L3). Et ark uden dem giver samme pakke som før.
+FORHOLD_NOEGLER = {"maal", "rolle", "periode", "naevnt_som", "citat"}
+EJERFORMER = ("ejer", "medejer", "panthaver", "forpagter", "lejer")
+MAKS_FORHOLD = 5
 KORT_NOEGLER = {"persona_key", "koen", "foraeldre", "familie", "kandidater_sha256"}
 #: Fakta, der står i personens visning. Hun har ingen i forvejen, så arket skal sige ja til at sætte dem.
 VISNING_SLAGS = ("navn", "fødsel", "død", "titel")
@@ -55,6 +61,10 @@ FOERSTE_TRIN = ("godkendelse", "ny_person", "person", "accept")
 #: Det, en gæst og et medlem kan se, som tillaeg_taelling.sql tæller det.
 TAELLINGER = ("personer", "fakta", "paastande", "konklusioner", "citationer", "familier", "medlemsraekker", "billeder", "person_fakta", "familie_kilder", "kreds",
               "slaegt_familier")
+#: Kun i en pakke med forhold; ellers venter R-programmet selv nul af dem.
+TAELLINGER_FORHOLD = ("forhold", "godser", "organisationer")
+#: Rækkerne, serveren skriver pr. forhold. Bindingerne kan ingen læser se, så dem prøver R-programmet mod afslutningens eget svar.
+FORHOLD_TABELLER = ("relation", "assertion", "citation", "conclusion", "private.interpretation_promotion")
 #: Overgangene ved en fortrydelse, efter importens status. En import, der ikke er udgivet, skal ikke skjules først.
 FORTRYD_FRA = {"publiceret": (("import_hide", "publiceret"), ("import_reverse", "skjult igen")), "skjult igen": (("import_reverse", "skjult igen"),),
                "skrevet": (("import_reverse", "skrevet"),), "delvist skrevet": (("import_reverse", "delvist skrevet"),)}
@@ -108,6 +118,7 @@ FORSLAG_FORM = {
 IMPORT_FORM = {"id": _uuid, "import_key": _tekst, "status": _tekst, "koersel": _id, "source_id": _id, "overgange": _id, "ark_sha256": _maaske(_sum),
                "profiler": lambda v: _liste(v, lambda p: isinstance(p, dict) and _tekst(p.get("profile_id")) and _sum(p.get("profile_sha256"))) and len(v) > 0,
                "praedikater": lambda v: _liste(v, _tekst)}
+FORHOLDSREGEL_FORM = {"regel": _tekst, "art": lambda v: v in ("gods", "organisation")}
 REGEL_FORM = {"regel": _tekst, "dato": lambda v: isinstance(v, bool), "faktatype": _tekst, "flere": lambda v: isinstance(v, bool)}
 FORSLAG_NOEGLER = {"schema_version", "import", "regler", "grunde", "personaer", "forslag", "bindinger", "synlige"}
 #: Det, en fortrydelse bruger: overgangene af importen og den ventede ændring af arkets linjer og målenes synlighed.
@@ -115,6 +126,25 @@ FORTRYD_ARK = {"schema_version", "import_id", "import_key", "maal", "fakta", "vi
 FORTRYD_DATA = {"schema_version", "import", "forslag", "synlige"}
 FORTRYD_FELTER = {"import": {"id", "import_key", "status", "source_id", "overgange", "ark_sha256", "profiler"}, "forslag": {"noegle", "praedikat"},
                   "fakta": {"person_id", "udfald"}, "vielser": {"noegle", "family_id"}}
+
+
+def _udsnit(v: object) -> bool:
+    return isinstance(v, dict) and set(v) == {"char_from", "char_to"} and all(type(n) is int for n in v.values()) and 0 <= v["char_from"] < v["char_to"]
+
+
+def _forholdsfelt(v: object) -> bool:
+    return _udsnit(v) or isinstance(v, dict) and set(v) == {"tekst"} and isinstance(v["tekst"], str) and maal_navn_ok(v["tekst"])
+
+
+def _forholdsled(v: object) -> bool:
+    """Ét forhold i serverens form (private.tillaeg_trin_forhold)."""
+    return (isinstance(v, dict) and set(v) == FORHOLD_NOEGLER and isinstance(v["maal"], dict)
+            and (set(v["maal"]) == {"id"} and _id(v["maal"]["id"]) or set(v["maal"]) == {"ny"} and _sum(v["maal"]["ny"]))
+            and (_forholdsfelt(v["rolle"]) or isinstance(v["rolle"], dict) and set(v["rolle"]) == {"kode"} and v["rolle"]["kode"] in EJERFORMER)
+            and _maaske(_forholdsfelt)(v["periode"]) and isinstance(v["naevnt_som"], bool) and _udsnit(v["citat"]))
+
+
+FORHOLD_FORM = {"noegle": _uuid, "person_id": _id, "forhold": lambda v: _liste(v, _forholdsled) and 1 <= len(v) <= MAKS_FORHOLD}
 
 
 def _uden_svarsum(ark: object) -> object:
@@ -227,7 +257,7 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
     fortryd = formaal == "fortryd"
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and (FORTRYD_ARK <= set(ark) if fortryd else set(ark) - ARK_VALGFRI == ARK_NOEGLER),
          "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
-    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and (FORTRYD_DATA <= set(data) if fortryd else set(data) == FORSLAG_NOEGLER),
+    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and (FORTRYD_DATA <= set(data) if fortryd else set(data) - {"forholdsregler"} == FORSLAG_NOEGLER),
          "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
     # Importen først: en import uden profiler kan ikke skrives, og så er resten ligegyldigt.
     krav(_har_form(data["import"], IMPORT_FORM, FORTRYD_FELTER["import"] if fortryd else None), "TILLAEG_FORSLAG_UGYLDIGE",
@@ -237,6 +267,11 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
             if not fortryd or navn in FORTRYD_FELTER:
                 raekke = _uden_valgfrit(raekker[navn], "sted_id", _id) if navn == "fakta" else raekker[navn]
                 krav(_raekker(raekke, form, FORTRYD_FELTER[navn] if fortryd else None), kode, f"{navn}: en række har forkerte felter eller værdier")
+    krav(_raekker(ark.get("forhold", []), FORHOLD_FORM) and _liste(ark.get("nye_maal", []), lambda m: isinstance(m, dict) and set(m) == {"art", "navn"}
+         and m["art"] in ("gods", "organisation") and isinstance(m["navn"], str) and maal_navn_ok(m["navn"])),
+         "TILLAEG_ARK_UGYLDIGT", "forhold eller nye_maal: en række har forkerte felter eller værdier")
+    krav(not (ark.get("forhold") and (ark["fakta"] or ark["vielser"] or ark.get("nye"))), "TILLAEG_ARK_UGYLDIGT",
+         "et tillæg med forhold kan ikke også have fakta, vielser eller nye personer")
     krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier", "kredse"} and all(_liste(v, _id) for v in data["synlige"].values()),
          "TILLAEG_FORSLAG_UGYLDIGE", "synlige: forkerte felter eller værdier")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
@@ -245,7 +280,7 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
          "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
     steder = [r["sted_id"] for r in ([] if fortryd else ark["fakta"]) if "sted_id" in r]
     krav(set(steder) <= set(maal["steder"]), "TILLAEG_STED_UKENDT", "et faktums sted står ikke i målet")
-    ukendte = sorted({r["noegle"] for r in ([] if fortryd else ark["fakta"]) + ark["vielser"]} - {f["noegle"] for f in data["forslag"]})
+    ukendte = sorted({r["noegle"] for r in ([] if fortryd else ark["fakta"]) + ark["vielser"] + ark.get("forhold", [])} - {f["noegle"] for f in data["forslag"]})
     krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
     valg = ark.get("profiler", {})
     krav(isinstance(valg, dict) and set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE} and all(_tekst(v) for v in valg.values()),
@@ -256,6 +291,9 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
     krav(isinstance(data["regler"], dict) and _raekker(_uden_valgfrit(list(data["regler"].values()), "tekst_dato", lambda v: v is True), REGEL_FORM)
          and _liste(data["grunde"], _tekst),
          "TILLAEG_FORSLAG_UGYLDIGE", "regler eller grunde: forkerte felter eller værdier")
+    forholdsregler = data.get("forholdsregler", {})
+    krav(isinstance(forholdsregler, dict) and _raekker(list(forholdsregler.values()), FORHOLDSREGEL_FORM), "TILLAEG_FORSLAG_UGYLDIGE",
+         "forholdsregler: forkerte felter eller værdier")
     for art, liste in maal.items():
         krav(len(liste) <= MAAL_MAKS and all(a < b for a, b in zip(liste, liste[1:])), "TILLAEG_MAAL_UGYLDIG", f"{art}: højst {MAAL_MAKS}, sorteret og uden gentagelser")
     tilstand = ark["tilstand"]
@@ -316,6 +354,35 @@ def _faktum(r: dict, f: dict, regler: dict) -> dict:
     krav((r["fact_id"] is None) == (r["udfald"] == "nyt"), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG", f"{n}: et nyt faktum har intet fact_id, og en påstand skal have et")
     sted = {"sted_id": r["sted_id"]} if "sted_id" in r else {}
     return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato, **sted}
+
+
+def _forhold(r: dict, f: dict, regler: dict, maal: dict, nye: dict) -> dict:
+    """Payloaden for ét forslags forhold. Om ordene passer til teksten, og om forholdet findes, er prøvet på kopien (faktatillaeg_konflikter.sql)."""
+    n = r["noegle"]
+    regel = regler.get(f["praedikat"])
+    krav(regel is not None, "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: ingen gældende regel for et forhold af den slags")
+    tekst = f["value"].get("raw") if isinstance(f["value"], dict) else f["value"]
+    krav(isinstance(tekst, str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: værdien har ingen tekst")
+    gods = regel["art"] == "gods"
+    for x in r["forhold"]:
+        krav(("kode" in x["rolle"]) == gods and not (gods and x["naevnt_som"]), "TILLAEG_FORHOLD_PAYLOAD_UGYLDIG", f"{n}: rollen passer ikke til målets slags")
+        krav(all(v["char_to"] <= len(tekst) for v in (x["rolle"], x["periode"] or {}, x["citat"]) if "char_to" in v), "TILLAEG_UDSNIT_UGYLDIG", f"{n}: et udsnit ligger uden for teksten")
+        if "ny" in x["maal"]:
+            krav(nye.get(x["maal"]["ny"]) == regel["art"], "TILLAEG_NYT_MAAL_MANGLER", f"{n}: det nye mål står ikke på arkets liste")
+        else:
+            krav(x["maal"]["id"] in maal["godser" if gods else "organisationer"], "TILLAEG_UDEN_FOR_MAAL", f"{n}: godset eller organisationen står ikke i målet")
+    return {"person_id": r["person_id"], "rule": regel["regel"], "forhold": r["forhold"]}
+
+
+def _nye_maal(ark: dict) -> dict:
+    """{nøgle: målet}. Hvert nyt mål skal have mindst ét forhold, og to må ikke have samme navneform."""
+    maal = ark.get("nye_maal", [])
+    former = Counter((m["art"], maal_navneform(m["navn"])) for m in maal)
+    krav(all(n == 1 for n in former.values()), "TILLAEG_MAAL_FINDES", f"{sum(n > 1 for n in former.values())} nye mål har samme navn som et andet nyt mål")
+    brugt = {x["maal"]["ny"] for r in ark.get("forhold", []) for x in r["forhold"] if "ny" in x["maal"]}
+    ud = {maal_noegle(m["art"], m["navn"]): m for m in maal}
+    krav(set(ud) == brugt, "TILLAEG_NYE_MAAL_AFVIGER", f"{len(set(ud) ^ brugt)} nye mål er uden forhold eller mangler på listen")
+    return ud
 
 
 def _gift(a: object, b: object, kort: dict, personer: dict) -> bool:
@@ -404,7 +471,10 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     forslag = _entydig(data["forslag"], "noegle", "forslag")
     fakta, vielser = _entydig(ark["fakta"], "noegle", "fakta"), _entydig(ark["vielser"], "noegle", "vielser")
     krav(not set(fakta) & set(vielser), "TILLAEG_ARK_UGYLDIGT", "samme forslag står som både faktum og vielse")
-    skrives = {**fakta, **vielser}
+    forhold = _entydig(ark.get("forhold", []), "noegle", "forhold")
+    krav(not set(forhold) & (set(fakta) | set(vielser)), "TILLAEG_ARK_UGYLDIGT", "samme forslag står som både forhold og oplysning")
+    nye_maal = _nye_maal(ark)
+    skrives = {**fakta, **vielser, **forhold}
     fulde = {f"{n}#{f['value_sha256']}": f for n, f in forslag.items()}
     udeladt = _entydig(ark["dispositioner"], "noegle", "dispositioner")
     krav(all(n in fulde and fulde[n]["praedikat"] == d["praedikat"] for n, d in udeladt.items()), "TILLAEG_FORSLAG_FREMMED", "en udeladelse passer ikke til et forslag i importen")
@@ -437,10 +507,10 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
         ny = isinstance(egen, tuple)
         krav(bim._sha(f["value"]) == f["value_sha256"], "TILLAEG_FORSLAG_AENDRET", f"{n}: værdien passer ikke til sin sum")
         krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{n}: bogpostens person har hovedomtaler i {f['hovedposter']} poster")
-        krav(f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
+        krav(n in forhold or f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
         krav(egen is not None, "TILLAEG_PERSON_AFVIGER", f"{n}: bogpostens persona står ikke på arkets liste og er ikke koblet i forvejen")
-        krav(n in vielser or fakta[n]["person_id"] == (None if ny else egen), "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
-        krav(n in maal["fortolkninger"] and (ny or egen in maal["personer"]) and (n in fakta or vielser[n]["family_id"] is None or vielser[n]["family_id"] in maal["familier"]), "TILLAEG_UDEN_FOR_MAAL",
+        krav(n in vielser or skrives[n]["person_id"] == (None if ny else egen), "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+        krav(n in maal["fortolkninger"] and (ny or egen in maal["personer"]) and (n not in vielser or vielser[n]["family_id"] is None or vielser[n]["family_id"] in maal["familier"]), "TILLAEG_UDEN_FOR_MAAL",
              f"{n}: forslaget, personen eller familien står ikke i målet")
         regel = data["regler"].get(f["praedikat"])
         krav(not (ny and n in fakta and regel and regel["faktatype"] in VISNING_SLAGS) or fakta[n]["maa_aendre_visning"], "TILLAEG_NY_VISNING",
@@ -466,12 +536,17 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
                    "personer": sorted(ark["personer"], key=lambda p: p["persona_key"]), "dispositioner": sorted(ark["dispositioner"], key=lambda d: d["noegle"])}
     if kort:
         godkendelse["nye"] = [kort[k] for k in sorted(kort)]
+    if nye_maal:
+        godkendelse["nye_maal"] = sorted(nye_maal)
+    arter = {n: m["art"] for n, m in nye_maal.items()}
     elementer = [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items() if k not in koblede),
                  *(("ny_person", k, {}) for k in kort), *(("ny_familie", k, {}) for k, c in kort.items() if c["familie"]),
                  *(("accept", n, {"version": forslag[n]["version"], "value_sha256": forslag[n]["value_sha256"]}) for n in skrives),
                  *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()),
                  *(("vielse", n, _vielse(r, forslag[n], bindinger, personer, kobling, maal, hvem(forslag[n]["persona_key"], forslag[n]["person_id"]), kort))
-                   for n, r in vielser.items())]
+                   for n, r in vielser.items()),
+                 *(("nyt_maal", n, {"art": m["art"], "navn": m["navn"]}) for n, m in nye_maal.items()),
+                 *(("forhold", n, _forhold(r, forslag[n], data.get("forholdsregler", {}), maal, arter)) for n, r in forhold.items())]
     # Et barns forælder skal have sit eget bånd først; hver generation får derfor sit eget manifest.
     return [(*e, 0) for e in elementer] + [("nyt_barn", k, {}, generation[k]) for k, c in kort.items() if c["foraeldre"]]
 
@@ -515,7 +590,8 @@ def forventet_vaekst(ark: dict, data: dict, fortegn: int = 1) -> dict:
     """Hvad en gæst og et medlem får at se, regnet af arket og målenes synlighed og ikke af målingen. Om nulevende er det altid nul."""
     syn = {k: set(v) for k, v in data["synlige"].items()}
     praedikat = {f["noegle"]: f["praedikat"] for f in data["forslag"]}
-    v = Counter({k: 0 for k in TAELLINGER})
+    slags = (*TAELLINGER, *(TAELLINGER_FORHOLD if ark.get("forhold") else ()))
+    v = Counter({k: 0 for k in slags})
     for r in ark["fakta"]:
         if r["person_id"] in syn["personer"]:
             v.update(["paastande", "citationer", "person_fakta"] + (["fakta", "konklusioner"] if r["udfald"] == "nyt" else []))
@@ -527,7 +603,13 @@ def forventet_vaekst(ark: dict, data: dict, fortegn: int = 1) -> dict:
             v.update(["fakta", "paastande", "konklusioner"] + (["citationer"] if hele else []))
             if praedikat[r["noegle"]] == "event.divorce":
                 v.update({"slaegt_familier": 3, "kreds": 3 if r["family_id"] in syn["kredse"] else 0})
-    return {laeser: {"nulevende": dict.fromkeys(TAELLINGER, 0), "andre": {k: fortegn * v[k] for k in TAELLINGER}} for laeser in ("anon", "medlem")}
+    for r in ark.get("forhold", []):
+        # Et gods og en organisation kan altid ses, så forholdet kan ses, når personen kan.
+        if r["person_id"] in syn["personer"]:
+            v.update({k: len(r["forhold"]) for k in ("forhold", "paastande", "konklusioner", "citationer")})
+    for m in ark.get("nye_maal", []):
+        v["godser" if m["art"] == "gods" else "organisationer"] += 1
+    return {laeser: {"nulevende": dict.fromkeys(slags, 0), "andre": {k: fortegn * v[k] for k in slags}} for laeser in ("anon", "medlem")}
 
 
 def _laeg_til(vaekst: dict, raekker: list, fortegn: int) -> None:
@@ -548,6 +630,14 @@ def _nye_virkning(ark: dict, data: dict, fortegn: int) -> dict:
     return {"beregnet": beregnet(ark["vielser"], ark["fakta"]),
             "familier": [{"familie": {"family_id": f}, "beregnet": beregnet([r for r in ark["vielser"] if r["family_id"] == f])} for f in kendte]
                         + [{"familie": {"persona_key": n}, "beregnet": beregnet([])} for n in sorted(kort) if kort[n]["familie"]]}
+
+
+def _skrevne_raekker(ark: dict) -> dict:
+    """Det, afslutningen selv skal melde skrevet eller fjernet, også det, ingen læser kan se."""
+    antal = sum(len(r["forhold"]) for r in ark["forhold"])
+    arter = Counter(m["art"] for m in ark.get("nye_maal", []))
+    ud = dict.fromkeys(FORHOLD_TABELLER, antal)
+    return {k: v for k, v in {**ud, "estate": arter["gods"], "organisation": arter["organisation"]}.items() if v}
 
 
 def byg(ark_bytes: bytes, data: dict, formaal: str = "udgiv", virkning: "list | None" = None) -> tuple:
@@ -587,6 +677,8 @@ def byg(ark_bytes: bytes, data: dict, formaal: str = "udgiv", virkning: "list | 
                         "manifester": raekker, "forventet_vaekst": vaekst}
     if ark.get("nye"):
         pakke["nye_virkning"] = _nye_virkning(ark, data, fortegn)
+    if ark.get("forhold") and fortegn:   # en kørsel, der aldrig blev færdig, har intet fast antal
+        pakke["skrevne_raekker"] = _skrevne_raekker(ark)
     return manifester, pakke
 
 
@@ -615,6 +707,8 @@ def cli(argv: list) -> int:
         ark, _ = _json(a.tillaeg)
         manifester, pakke = byg(ark, _json(a.forslag)[1], "fortryd" if a.fortryd else "udgiv", _json(a.virkning)[1] if a.virkning else None)
         mappe = Path(a.ud_mappe)
+        if json.loads(ark).get("forhold"):   # læste ord og nye navne må aldrig ligge i et git-træ
+            check_private_path(mappe / "pakke.json", mappe)
         krav(not mappe.exists(), "MANIFEST_UD_FINDES", "mappen findes i forvejen")
         mappe.mkdir(mode=0o700, parents=True)
         for m, r in zip(manifester, pakke["manifester"]):

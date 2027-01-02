@@ -657,7 +657,19 @@ def test_sql_filens_navne_er_programmets():
     assert f"'{tp.FORSLAG_VERSION}'" in sql
     taelling = (HER / "tillaeg_taelling.sql").read_text(encoding="utf-8")
     slags = re.search(r"unnest\(ARRAY\[(.*?)\]\) AS slags|slags\(slags\) AS \(SELECT unnest\(ARRAY\[(.*?)\]\)", taelling, re.S)
-    assert tuple(re.findall(r"'([a-z_]+)'", slags.group(0))) == tp.TAELLINGER
+    assert tuple(re.findall(r"'([a-z_]+)'", slags.group(0))) == tp.TAELLINGER + tp.TAELLINGER_FORHOLD
+    # Målingen familie for familie må ikke kende de tre nye: `_nye_virkning` tager kun imod de tolv.
+    sql = (HER / "tillaeg_taelling.sql").read_text(encoding="utf-8")
+    assert all(re.search(rf"UNION ALL SELECT '{n}',[^\n]*,NULL::bigint FROM", sql) for n in tp.TAELLINGER_FORHOLD)
+    r = (HER / "apply_tillaeg.R").read_text(encoding="utf-8")
+    navne = lambda n: tuple(re.findall('"([a-z_.]+)"', re.search(rf"^{n} <- c\((.*?)\)$", r, re.M | re.S).group(1)))
+    assert (navne("tillaeg_taellinger"), navne("tillaeg_taellinger_forhold")) == (tp.TAELLINGER, tp.TAELLINGER_FORHOLD)
+    assert navne("tillaeg_forholdstabeller") == (*tp.FORHOLD_TABELLER, "estate", "organisation")
+
+
+def test_trinnenes_raekkefoelge_er_r_programmets():
+    r = (HER / "apply_tillaeg.R").read_text(encoding="utf-8")
+    assert tuple(re.findall('"([a-z_]+)"', re.search(r"^tillaeg_trin <- c\((.*)\)$", r, re.M).group(1))) == bim.TILLAEG_TRIN_RAEKKEFOELGE
 
 
 # --- nye personer (planens opgave 11) ----------------------------------------------------------------------------
