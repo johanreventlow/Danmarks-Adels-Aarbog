@@ -108299,6 +108299,236 @@ BEGIN
   RETURN jsonb_build_object('status','skrevet','antal',cardinality(v_svar),'forhold',to_jsonb(v_svar));
 END $tillaeg_trin_forhold$;
 
+-- Afslutningen som før, og med en gren for forhold og nye mål. Citatets steder, rækkerne og godkendelsens liste holdes op mod hinanden her, så et trin, der tager fejl, ikke kan udgives.
+CREATE OR REPLACE FUNCTION public.red_tillaeg_afslut(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_bevis private.tillaeg_udgivelse%ROWTYPE; v_import private.creation_import%ROWTYPE;
+  v_maal record; v_visning jsonb; v_afledt jsonb; v_aendret jsonb:='[]'; v_antal jsonb; v_floruit bigint[]; v_titelkort bigint[]; v_personer bigint[];
+  v_nye jsonb; v_nye_personer bigint[]:='{}'; v_nye_familier bigint[]:='{}';   -- kun dem, denne import har skrevet nu, og som har et kort
+  v_slettede bigint[]:='{}';   -- kun ved en fortrydelse: dem, den selv har slettet
+  v_fejl text; r record;
+  v_tom constant text:=encode(sha256(convert_to('null','UTF8')),'hex');
+  v_blank constant text:=encode(sha256(convert_to('""','UTF8')),'hex');
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  v_bevis:=private.tillaeg_bevis(p_import_id,NULL);
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  IF v_import.status IS DISTINCT FROM (CASE WHEN v_bevis.formaal='udgiv' THEN 'publiceret' ELSE 'fortrudt' END)
+     OR EXISTS (SELECT 1 FROM private.creation_import_batch WHERE import_id=p_import_id AND NOT import_finaliseret) THEN
+    RAISE EXCEPTION 'TILLAEG_IKKE_FAERDIG';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+             WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.tabel='private.narrative_publication_event') THEN
+    RAISE EXCEPTION 'TILLAEG_BIOGRAFI';
+  END IF;
+  IF v_bevis.tilstand<>'{}'::jsonb AND private.tillaeg_tilstand(v_bevis.maal,p_import_id) IS DISTINCT FROM v_bevis.tilstand THEN
+    RAISE EXCEPTION 'TILLAEG_GRUNDLAG_ROERT';
+  END IF;
+  SELECT * INTO v_maal FROM private.tillaeg_maalraekker(v_bevis.maal,'{}');
+
+  IF v_bevis.formaal='udgiv' THEN
+    SELECT coalesce(jsonb_agg(to_jsonb(n)),'[]') INTO v_nye FROM private.tillaeg_nye_raekker(p_import_id) n;
+    v_nye_personer:=ARRAY(SELECT (n#>>'{pk,id}')::bigint FROM jsonb_array_elements(v_nye) n WHERE n->>'tabel'='person');
+    v_nye_familier:=ARRAY(SELECT (n#>>'{pk,id}')::bigint FROM jsonb_array_elements(v_nye) n WHERE n->>'tabel'='family');
+    WITH egne AS MATERIALIZED (SELECT * FROM private.tillaeg_egne(p_import_id)),
+    egne_fakta AS MATERIALIZED (
+      SELECT f.* FROM egne w JOIN public.fact f ON f.id=CASE WHEN w.tabel='fact' THEN (w.pk->>'id')::bigint END
+    ), egne_paastande AS MATERIALIZED (
+      SELECT a.* FROM egne w JOIN public.assertion a ON a.id=CASE WHEN w.tabel='assertion' THEN (w.pk->>'id')::bigint END
+    ), egne_konklusioner AS MATERIALIZED (
+      SELECT c.* FROM egne w JOIN public.conclusion c ON c.id=CASE WHEN w.tabel='conclusion' THEN (w.pk->>'id')::bigint END
+    ), egne_citationer AS MATERIALIZED (
+      SELECT c.*,w.batch_id FROM egne w
+        JOIN public.citation c ON c.id=CASE WHEN w.tabel='citation' THEN (w.pk->>'id')::bigint END
+    ), egne_forhold AS MATERIALIZED (
+      SELECT h.* FROM egne w JOIN public.relation h ON h.id=CASE WHEN w.tabel='relation' THEN (w.pk->>'id')::bigint END
+    ), nye_maal AS MATERIALIZED (
+      SELECT 'estate' AS tabel,e.id,private.tillaeg_maal_noegle('gods',e.navn) AS noegle FROM egne w
+        JOIN public.estate e ON e.id=CASE WHEN w.tabel='estate' THEN (w.pk->>'id')::bigint END
+      UNION ALL SELECT 'organisation',o.id,private.tillaeg_maal_noegle('organisation',o.navn) FROM egne w
+        JOIN public.organisation o ON o.id=CASE WHEN w.tabel='organisation' THEN (w.pk->>'id')::bigint END
+    ), led AS MATERIALIZED (
+      -- Hvert godkendt forhold, og de rækker, det ifølge kvitteringen blev til. Kun autorisationen har stederne til citatet.
+      SELECT f.led->'citat' AS citat,f.led->'maal' AS maal,e.payload#>ARRAY['result_receipt','forhold',(f.nr-1)::text] AS svar
+      FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg' AND e.payload->>'trin'='forhold'
+      JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
+      CROSS JOIN LATERAL jsonb_array_elements(a.authorized_elements->e.element_id->'forhold') WITH ORDINALITY f(led,nr)
+      WHERE c.import_id=p_import_id AND c.koersel=v_import.koersel
+        AND e.payload->>'authorized_payload_sha256'=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id)
+    ), forholdscitater AS (
+      SELECT (l.svar->>'citation_id')::bigint AS id,
+        private.tillaeg_udsnit(private.forhold_tekst(i.interpretation_kind,i.value),(l.citat->>'char_from')::integer,(l.citat->>'char_to')::integer) AS tekst
+      FROM led l JOIN private.interpretation_promotion t ON t.id=(l.svar->>'promotion_id')::uuid JOIN private.interpretation i ON i.id=t.interpretation_id
+    ), skrevne AS MATERIALIZED (
+      SELECT w.tabel,w.batch_id,w.element_id FROM private.creation_import_write w
+      JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.op='INSERT'
+        AND (w.klasse='slettes' OR (w.klasse='skelet' AND
+          (b.begin_xid=v_bevis.xid OR w.tabel NOT LIKE 'private.%' OR private.tillaeg_element_led(w.element_id) IS NOT NULL)))
+    ), afledte AS MATERIALIZED (
+      SELECT t.tabel FROM (SELECT DISTINCT tabel FROM skrevne) t WHERE private.creation_import_afledt_tabel(t.tabel)
+    ), bindinger AS (
+      -- Én beregning pr. påstand, også når arket giver flere citationer til samme påstand.
+      SELECT t.target_id,count(*) AS antal,min(s.page_from) AS side FROM egne w
+      JOIN private.interpretation_promotion t ON t.id=CASE WHEN w.tabel='private.interpretation_promotion' THEN (w.pk->>'id')::uuid END
+      LEFT JOIN LATERAL (
+        SELECT o.page_from FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+        WHERE io.interpretation_id=t.interpretation_id AND io.evidence_role='supporting' ORDER BY io.ordinal LIMIT 1
+      ) s ON true
+      WHERE t.target_type='assertion' AND t.target_id IN (SELECT assertion_id FROM egne_citationer)
+        AND private.assertion_binding_current(t.id)
+      GROUP BY t.target_id
+    )
+    SELECT CASE
+      WHEN EXISTS (
+        SELECT 1 FROM egne_konklusioner c
+        WHERE (CASE c.target_type WHEN 'fact' THEN EXISTS (SELECT 1 FROM egne_fakta f WHERE f.id=c.target_id)
+          WHEN 'relation' THEN EXISTS (SELECT 1 FROM egne_forhold f WHERE f.id=c.target_id) END) IS NOT TRUE
+      ) THEN 'TILLAEG_KONKLUSION_FREMMED'
+      WHEN EXISTS (SELECT 1 FROM egne_konklusioner WHERE blaastemplet_af IS NOT NULL)
+        THEN 'TILLAEG_KONKLUSION_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM skrevne w
+        WHERE w.tabel NOT IN (SELECT tabel FROM afledte)
+          AND NOT EXISTS (
+            SELECT 1 FROM private.reimport_event e JOIN private.tillaeg_trin() t ON t.trin=e.payload->>'trin'
+            WHERE e.batch_id=w.batch_id AND e.element_id=w.element_id AND e.operation='tillaeg'
+              AND t.trin=(private.tillaeg_element_led(w.element_id))[1] AND w.tabel=ANY(t.tabeller))
+      ) OR EXISTS (
+        SELECT 1 FROM egne_fakta f
+        WHERE f.faktatype='bopæl'
+          OR (f.sted_id IS NOT NULL AND NOT f.sted_id=ANY(v_maal.steder))
+          OR NOT coalesce(f.subjekt_id=ANY(CASE f.subjekt_type
+            WHEN 'person' THEN v_maal.personer||v_nye_personer
+            WHEN 'family' THEN ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.maal->'familier') e)||v_nye_familier
+            WHEN 'estate' THEN v_maal.godser
+            WHEN 'organisation' THEN v_maal.organisationer WHEN 'place' THEN v_maal.steder END),false)
+      -- Visningen er kun kontrolleret for målets personer, så ingen andre må være rørt.
+      ) OR EXISTS (
+        SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+        WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.tabel='person' AND w.op='UPDATE' AND NOT (w.pk->>'id')::bigint=ANY(v_maal.personer||v_nye_personer)
+      -- Et forhold går fra en person i målet til et gods eller en organisation, som står i målet, eller som importen selv har oprettet.
+      ) OR EXISTS (
+        SELECT 1 FROM egne_forhold h
+        WHERE (h.subjekt_type='person' AND h.subjekt_id=ANY(v_maal.personer)) IS NOT TRUE
+          OR (h.objekt_id=ANY(CASE h.objekt_type WHEN 'estate' THEN v_maal.godser WHEN 'organisation' THEN v_maal.organisationer END)
+            OR EXISTS (SELECT 1 FROM nye_maal n WHERE n.tabel=h.objekt_type AND n.id=h.objekt_id)) IS NOT TRUE
+          -- Præcis ét godkendt forhold, med det samme gods eller den samme organisation, blev til rækken, og den har præcis én påstand, som siger det samme, én konklusion og leddets eget citat.
+          OR (SELECT count(*) FROM egne_paastande a WHERE a.target_type='relation' AND a.target_id=h.id)<>1
+          OR (SELECT count(*) FROM led l
+                JOIN egne_paastande a ON a.target_type='relation' AND a.target_id=h.id
+                  AND (a.vaerdi_tekst,a.date_raw,a.date_qualifier) IS NOT DISTINCT FROM (h.rolle,h.periode_raw,h.period_type)
+                JOIN egne_konklusioner k ON k.target_type='relation' AND k.target_id=h.id AND k.valgt_assertion_id=a.id
+                JOIN egne_citationer c ON c.assertion_id=a.id AND to_jsonb(c.id)=l.svar->'citation_id'
+              WHERE l.svar->'relation_id'=to_jsonb(h.id)
+                AND coalesce(l.maal->'id',(SELECT to_jsonb(n.id) FROM nye_maal n WHERE n.noegle=l.maal->>'ny'))=to_jsonb(h.objekt_id))<>1
+      ) OR EXISTS (
+        SELECT 1 FROM egne_paastande a WHERE a.target_type<>'fact' AND NOT (a.target_type='relation' AND EXISTS (SELECT 1 FROM egne_forhold h WHERE h.id=a.target_id))
+      ) THEN 'TILLAEG_SKRIVNING_UVENTET'
+      -- De nye mål er præcis dem på godkendelsens liste, og hvert har mindst ét af importens forhold.
+      WHEN ARRAY(SELECT n.noegle FROM nye_maal n ORDER BY n.noegle COLLATE "C")
+          IS DISTINCT FROM ARRAY(SELECT x FROM unnest(private.tillaeg_nye_maal(p_import_id)) x ORDER BY x COLLATE "C")
+        OR EXISTS (SELECT 1 FROM nye_maal n WHERE NOT EXISTS (SELECT 1 FROM egne_forhold h WHERE h.objekt_type=n.tabel AND h.objekt_id=n.id))
+        THEN 'TILLAEG_NYE_MAAL_AFVIGER'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_paastande a JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
+        WHERE f.faktatype IN ('vielse','skilsmisse')
+          AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_id IS NOT NULL OR a.objekt_type IS NOT NULL OR a.calendar IS NOT NULL
+               OR (a.date_raw IS NOT NULL AND NOT private.er_kun_dato(a.date_raw)))
+      ) THEN 'TILLAEG_VIELSE_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_citationer c JOIN private.reimport_batch b ON b.id=c.batch_id
+        LEFT JOIN private.reimport_writer_profile p ON (p.source_id,p.profile_id,p.profile_sha256)=(b.source_id,b.profile_id,b.profile_sha256)
+        LEFT JOIN bindinger m ON m.target_id=c.assertion_id LEFT JOIN egne_paastande a ON a.id=c.assertion_id LEFT JOIN forholdscitater x ON x.id=c.id
+        WHERE m.antal IS DISTINCT FROM 1::bigint OR m.side IS NULL OR c.side IS DISTINCT FROM m.side::text
+          OR c.citat_dato IS NOT NULL OR c.kvalitet IS NOT NULL
+          OR c.source_id IS DISTINCT FROM v_import.source_id OR nullif(p.writer_config->>'citation_label_template','') IS NULL
+          -- Et forhold citerer det godkendte udsnit af bogens ord; en oplysning har etiketten med siden.
+          OR c.citat_tekst IS DISTINCT FROM CASE WHEN a.target_type='relation' THEN x.tekst ELSE replace(p.writer_config->>'citation_label_template','{page_from}',m.side::text) END
+      ) THEN 'TILLAEG_CITAT_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_paastande a LEFT JOIN public.fact f ON a.target_id=f.id
+        -- Et forholds id siger intet om et faktum med samme id.
+        WHERE a.target_type='fact' AND (f.id IS NULL OR f.faktatype='bopæl' OR NOT (f.id=ANY(v_maal.fakta) OR (f.subjekt_type='person' AND f.subjekt_id=ANY(v_nye_personer))
+          OR (f.subjekt_type='family' AND f.subjekt_id=ANY(v_nye_familier))))
+      ) THEN 'TILLAEG_SKRIVNING_UVENTET'
+    END,
+    (SELECT coalesce(jsonb_object_agg(tabel,n),'{}') FROM (SELECT tabel,count(*) AS n FROM egne GROUP BY tabel) x),
+    ARRAY(
+      SELECT f.subjekt_id FROM egne w
+      JOIN egne_fakta f ON f.id=CASE WHEN w.tabel='fact' THEN (w.pk->>'id')::bigint END
+      JOIN private.reimport_event e ON e.batch_id=w.batch_id AND e.element_id=w.element_id
+      JOIN private.reimport_batch b ON b.id=w.batch_id
+      JOIN private.reimport_authorization a ON a.id=b.authorization_id
+      WHERE f.subjekt_type='person' AND f.faktatype='titel'
+        AND e.operation='tillaeg' AND e.payload->>'trin'='faktum'
+        AND a.authorized_elements->w.element_id->'person_id'=to_jsonb(f.subjekt_id)
+        AND a.authorized_elements->w.element_id->'maa_aendre_visning'='true'::jsonb
+        AND f.id=private.person_visnings_fakt(f.subjekt_id,'titel')
+    ) INTO v_fejl,v_antal,v_titelkort;
+    IF v_fejl IS NOT NULL THEN RAISE EXCEPTION '%',v_fejl; END IF;
+    -- En udgivelse skal altid kunne fortrydes: målet for fortrydelsen skal dække alt, importen har skrevet.
+    PERFORM private.tillaeg_fortryd_maal(p_import_id);
+    v_floruit:=private.tillaeg_floruit_personer(p_import_id);
+    IF v_nye<>'[]' OR v_antal ?| ARRAY['person','family','family_member','person_slaegt_membership','person_lineage_membership'] THEN
+      PERFORM private.tillaeg_nye_kontrol(p_import_id);
+      -- Får en kendts familie en nulevende, tæller familiens årstal ikke længere med i forældrenes viste årsspænd.
+      v_floruit:=v_floruit||ARRAY(SELECT m.person_id FROM jsonb_array_elements(v_nye) n JOIN public.family_member m ON m.family_id=(n#>>'{pk,family_id}')::bigint AND m.rolle='partner'
+        WHERE n->>'tabel'='family_member');
+    END IF;
+  ELSE
+    -- Skrivelistens sletninger i denne transaktion: importens egne personer er væk, og forældrene i en familie, der mistede en ny, får deres årsspænd igen.
+    WITH slettet AS MATERIALIZED (SELECT w.tabel,w.pk FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.begin_xid=v_bevis.xid AND w.op='DELETE' AND w.tabel IN ('person','family_member'))
+    SELECT ARRAY(SELECT (pk->>'id')::bigint FROM slettet WHERE tabel='person'),
+      ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.visning->'floruit') e
+        UNION SELECT m.person_id FROM slettet s JOIN public.family_member m ON s.tabel='family_member' AND m.family_id=(s.pk->>'family_id')::bigint AND m.rolle='partner')
+      INTO v_slettede,v_floruit;
+  END IF;
+
+  v_visning:=private.tillaeg_visning(v_maal.personer||v_nye_personer);
+  FOR r IN
+    SELECT p.key::bigint AS person_id,f.key AS felt,f.value AS foer
+    FROM jsonb_each(v_bevis.visning->'felter') p CROSS JOIN LATERAL jsonb_each_text(p.value) f
+    WHERE f.value IS DISTINCT FROM v_visning->'felter'->p.key->>f.key AND p.key::bigint<>ALL(v_slettede)
+    ORDER BY p.key::bigint,f.key COLLATE "C"
+  LOOP
+    IF NOT (CASE WHEN r.felt='visning_floruit' THEN r.person_id=ANY(v_floruit)
+                WHEN v_bevis.formaal='fortryd' THEN (v_bevis.visning->'egne'->r.person_id::text->r.felt) IS NOT NULL
+                WHEN r.felt='visning_titel' THEN r.person_id=ANY(v_titelkort)
+                ELSE r.foer IN (v_tom,v_blank) END) THEN
+      -- Kun id og feltnavn: feltets indhold kan være om et nulevende menneske.
+      RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
+    END IF;
+    v_aendret:=v_aendret||jsonb_build_array(jsonb_build_object('person_id',r.person_id,'felt',r.felt));
+  END LOOP;
+  -- Visningen er afledt (invariant 4): hvert ændret felt skal være det, konklusionerne giver, og ikke noget, et trin har skrevet selv. Den regnes
+  -- forfra og rulles tilbage, så kontrollen ikke skriver, og kun de ændrede felter sammenlignes: en gammel afvigelse i et andet felt er ikke tillæggets.
+  -- De nye står ikke i kvitteringen, men hvert felt hos dem prøves på samme måde.
+  v_personer:=ARRAY(SELECT (e->>'person_id')::bigint FROM jsonb_array_elements(v_aendret) e UNION SELECT unnest(v_nye_personer) ORDER BY 1);
+  BEGIN
+    PERFORM public.regen_person_visning(p) FROM unnest(v_personer) p;
+    v_afledt:=private.tillaeg_visning(v_personer);
+    RAISE EXCEPTION USING ERRCODE='TV001';
+  EXCEPTION WHEN SQLSTATE 'TV001' THEN NULL;
+  END;
+  FOR r IN SELECT e->>'person_id' AS person_id,e->>'felt' AS felt FROM jsonb_array_elements(v_aendret||(SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',p,'felt',f) ORDER BY p,f),'[]')
+      FROM unnest(v_nye_personer) p CROSS JOIN LATERAL jsonb_object_keys(v_visning->'felter'->p::text) f)) WITH ORDINALITY x(e,nr)
+    WHERE v_afledt#>>ARRAY['felter',e->>'person_id',e->>'felt'] IS DISTINCT FROM v_visning#>>ARRAY['felter',e->>'person_id',e->>'felt'] ORDER BY nr LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
+  END LOOP;
+
+  IF v_bevis.formaal='fortryd' THEN
+    SELECT coalesce(jsonb_object_agg(tabel,n),'{}') INTO v_antal FROM (
+      SELECT w.tabel,count(DISTINCT w.pk) AS n FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.begin_xid=v_bevis.xid AND w.op='DELETE' GROUP BY w.tabel) x;
+  END IF;
+  DELETE FROM private.tillaeg_udgivelse WHERE import_id=p_import_id AND xid=v_bevis.xid;
+  RETURN jsonb_build_object('antal',v_antal,'visning_aendret',v_aendret);
+END $$;
+
 -- De nye trin sidst i listen.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin()
 RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$

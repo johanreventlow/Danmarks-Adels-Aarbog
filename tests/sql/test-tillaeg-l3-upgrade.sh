@@ -8,7 +8,7 @@
 # Tilbagerulning og kørescript hører til planens opgave 9 og prøves ikke her.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_k hele filkæden oven på blokken · <præfiks>_v hele db-verify · <præfiks>_t de tre prøver
-#   · <præfiks>_s trinnene (gruppen l3 i test-tillaeg-kerne.sql) · <præfiks>_r test-tillaeg-l3 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   · <præfiks>_s trinnene og <præfiks>_a afslutningen (grupperne l3 og l3_afslut i test-tillaeg-kerne.sql) · <præfiks>_r test-tillaeg-l3 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 PROD_SQL=5eff8f632f0c102935760d9909f552dc3b1d17f4     # SQL'en i prod efter redaktion-knapper (1/1-2027, #1032)
 
@@ -21,7 +21,7 @@ D=tests/sql/import-kontrol
 . "$D/lokal-forbindelse.sh"
 lokal_miljoe
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"; dbs="${name}_s"
+dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"; dbs="${name}_s"; dba="${name}_a"
 blok=tillaeg-l3
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"
@@ -52,8 +52,8 @@ spec.loader.exec_module(s)
 blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 skaeve = [f.signatur for k, f in blok.items() if k not in skema or (skema[k].krop, skema[k].indstillinger, skema[k].definer) != (f.krop, f.indstillinger, f.definer)]
-if skaeve or len(blok) != 21:
-    sys.exit(f"{len(blok)} funktioner i blokken (ventet 21); afvigende: {skaeve}")
+if skaeve or len(blok) != 22:
+    sys.exit(f"{len(blok)} funktioner i blokken (ventet 22); afvigende: {skaeve}")
 PY
 [ "$(grep -c '^-- Herfra låses der\.$' "$tmp/deploy.sql")" = 1 ] || fail "mærket »Herfra låses der« skal stå præcis én gang i blokken"
 awk '/^-- Herfra låses der\.$/ {exit} {print}' "$tmp/deploy.sql" > "$tmp/uden-laas.sql"
@@ -134,6 +134,8 @@ out=$(q "$dbt" -f tests/sql/test-tillaeg-l2.sql 2>&1) && grep -qx 'OK tillaeg-l2
 out=$(q "$dbt" -f tests/sql/test-tillaeg-binding.sql 2>&1) && grep -qx 'OK tillaeg-binding (6)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "test-tillaeg-binding er ikke grøn på den opgraderede base"; }
 createdb -T "$dbp" "$dbs"
 out=$(q "$dbs" -v gruppe=l3 -f tests/sql/test-tillaeg-kerne.sql 2>&1) && grep -qx 'OK tillaeg-kerne: l3 (1)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "trinnene er ikke grønne på den opgraderede base"; }
+createdb -T "$dbp" "$dba"
+out=$(q "$dba" -v gruppe=l3_afslut -f tests/sql/test-tillaeg-kerne.sql 2>&1) && grep -qx 'OK tillaeg-kerne: l3_afslut (1)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "afslutning og fortrydelse er ikke grønne på den opgraderede base"; }
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"
@@ -150,5 +152,5 @@ done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
 echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-l3, trinnene, test-tillaeg-l2, test-tillaeg-binding, hele db-verify og $antal klassiske testgrupper"
 
-echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbs, $dbr og ${name}_g_*"
+echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbs, $dba, $dbr og ${name}_g_*"
 echo "OK test-tillaeg-l3-upgrade"

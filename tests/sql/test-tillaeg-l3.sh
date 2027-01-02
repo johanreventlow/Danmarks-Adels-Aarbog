@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Blokken tillaeg-l3 (#883, skriveren til godser og embeder, opgave 1-3). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
-#   bash tests/sql/test-tillaeg-l3.sh <databasenavn>
+#   bash tests/sql/test-tillaeg-l3.sh <databasenavn> [regler|trin]
+# »regler« er 1-3, »trin« er 4-5; uden kører alt. CI har de to dele som hvert sit trin, for samlet tager de omkring ti minutter.
 # 1) Verify-enheden og tests/sql/test-tillaeg-l3.sql er grønne på en frisk base. 2) Fjernes ét krav, er prøven rød netop dér og verify-enheden rød
 #    (<databasenavn>_m). 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
 # 4) Trinnene: gruppen l3 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l3-skriver.sql) på sin egen base, <databasenavn>_s. 5) Fjernes
-#    én vagt i trinnene, i godkendelsen eller i de tre godsfunktioner, er gruppen rød netop dér (<databasenavn>_v, som laves forfra hver gang).
-# Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l3-upgrade.sh.
+#    én vagt i trinnene eller i godkendelsen, er gruppen rød netop dér (<databasenavn>_v, som laves forfra hver gang).
+# Baserne bevares til inspektion. Afslutningen, fristen, fortrydelsen og godsernes lås prøves i test-tillaeg-l3-afslut.sh, opgraderingen fra prods SQL i test-tillaeg-l3-upgrade.sh.
 set -euo pipefail
-name=${1:?databasenavn}
+name=${1:?databasenavn}; del=${2:-alt}
 fail() { echo "TILLAEG_L3_FAIL: $1" >&2; exit 1; }
 [[ "$name" =~ ^[a-z][a-z0-9_]{0,44}$ ]] || fail "ugyldigt databasenavn: $name"
+[[ "$del" =~ ^(alt|regler|trin)$ ]] || fail "ukendt del: $del"
 D=tests/sql/import-kontrol
 [ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
 # shellcheck source=import-kontrol/lokal-forbindelse.sh
@@ -23,6 +25,7 @@ grep -qx -- '-- END-VERIFY tillaeg-l3' "$tmp/enhed.sql" || fail "verify-enheden 
 groen() { q -f "$tmp/enhed.sql" > "$tmp/enhed.log" 2>&1 || { tail -3 "$tmp/enhed.log" >&2; fail "verify-enheden er rød $1"; }; }
 proeve() { q -f tests/sql/test-tillaeg-l3.sql > "$tmp/proeve.log" 2>&1 && grep -qx 'OK tillaeg-l3 (8)' "$tmp/proeve.log" || { tail -8 "$tmp/proeve.log" >&2; fail "prøven er rød $1"; }; }
 
+if [ "$del" != trin ]; then
 createdb "$name"
 # Biografikontrakten skal være version 2, som i prod: fixturen udgiver en biografi.
 q -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql \
@@ -145,6 +148,9 @@ done
 diff "$tmp/mig1.raekker" "$tmp/mig2.raekker" >&2 && diff "$tmp/mig1.kat" "$tmp/mig2.kat" >&2 || fail "anden kørsel af db-migrations.sql ændrer noget"
 echo "OK 3 db-migrations.sql kører to gange oven på de nye regler, og prøven er stadig grøn"
 
+fi
+[ "$del" != regler ] || { echo "OK test-tillaeg-l3 regler"; exit 0; }
+
 # 4) Fixturen til trinnene committes, så den får sin egen base. _u er den samme base før fixturen; hver mutation begynder dér.
 s="${name}_s"; u="${name}_u"; v="${name}_v"
 createdb "$u"
@@ -153,8 +159,8 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$u" -f tests/sql/evidence-promotion-bootstrap.
 createdb -T "$u" "$s"
 skriver() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v gruppe=l3 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/skriver.log" 2>&1; }
 skriver "$s" && grep -qx 'OK tillaeg-kerne: l3 (1)' "$tmp/skriver.log" || { tail -12 "$tmp/skriver.log" >&2; fail "gruppen l3 er rød"; }
-for g in l3_nyt_maal l3_godslaas l3_samtidig l3_forhold l3_hele_vejen l3_hastighed; do grep -qx "OK $g" "$tmp/skriver.log" || fail "gruppen l3 kørte ikke $g"; done
-echo "OK 4 trinnene: afvisninger, navnet findes, godsets lås og to forbindelser"
+for g in l3_nyt_maal l3_samtidig l3_forhold; do grep -qx "OK $g" "$tmp/skriver.log" || fail "gruppen l3 kørte ikke $g"; done
+echo "OK 4 trinnene: afvisninger, navnet findes og to forbindelser"
 
 # 5) Som i 2, men gennem en udgivelse. Basen er scriptets egen og laves forfra hver gang, fordi fixturen gemmes.
 antal=0
@@ -183,9 +189,6 @@ vagt "$g" "jsonb_typeof(p_payload->'nye_maal')<>'array'" false "godkendelsens li
 vagt "$g" "jsonb_typeof(m)<>'string' OR m#>>'{}' !~ '^[0-9a-f]{64}\$'" false "godkendelsens liste: \\[\"Kvasteborg"
 vagt "$g" "SELECT count(*)<>count(DISTINCT m) FROM" "SELECT false FROM" "godkendelsens liste: \\[\"aaaa"
 vagt 'private.tillaeg_nye_maal(uuid)' "AND g.payload_sha256=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id)" "" "listen gælder ikke med en anden sum"
-vagt 'public.red_saet_estate(bigint,text,text,text,text)' "private.kortred_7b_aaben('estate', p_estate_id)" false "ret arten på et nyt gods"
-vagt 'public.red_flyt_estate_relation(bigint,bigint)' "private.kortred_7b_aaben('relation', p_relation_id)" false "flyt importens forhold"
-vagt 'public.red_sammenlaeg_estate(bigint,bigint)' "private.kortred_7b_aaben('estate', p_fra)" false "læg et nyt gods væk"
 f='private.tillaeg_forhold_felt(jsonb,text)'
 vagt "$f" "jsonb_typeof(p_felt) IS DISTINCT FROM 'object'" false "formen: rollen null"
 vagt "$f" "p_felt-'tekst'::text<>'{}'" false "formen: rollen med både sted og tekst"

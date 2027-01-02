@@ -786,7 +786,14 @@ jobs:
       - name: Skriveren til godser og embeder · regeltypen structural_relation og dens binding på frisk base, mutationer og db-migrations.sql to gange (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Kører også tests/sql/test-tillaeg-l3.sql: psql -f tests/sql/test-tillaeg-l3.sql på basen.
-        run: bash tests/sql/test-tillaeg-l3.sh ci_tillaeg_l3
+        run: bash tests/sql/test-tillaeg-l3.sh ci_tillaeg_l3 regler
+      - name: Godser og embeder · trinnene nyt_maal og forhold, to forbindelser og mutationer (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-l3.sh ci_tillaeg_l3t trin
+      - name: Godser og embeder · afslutning, frist, fortrydelse, ny udgivelse og to tillæg efter hinanden, mutationer (#883)
+        # Prøven kræver 109 forhold på under 10 sekunder; kravet ganges med 3 her som for kernen.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        run: bash tests/sql/test-tillaeg-l3-afslut.sh ci_tillaeg_l3a
       - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
