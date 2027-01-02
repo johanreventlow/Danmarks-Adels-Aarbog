@@ -115,7 +115,7 @@ FROM unnest(ARRAY['{}','{"art":"gods"}','{"navn":"Kvasteborg"}','{"art":"gods","
   '{"art":null,"navn":"Kvasteborg"}','{"art":"gods","navn":null}','{"art":"gods","navn":7}','{"art":"gods","navn":""}','{"art":"gods","navn":"(-)"}',
   '{"art":"gods","navn":" Kvasteborg"}','{"art":"gods","navn":"Kvasteborg "}','{"art":"gods","navn":"Store  Kvasteborg"}','{"art":"gods","navn":"Kvaste\nborg"}',
   '{"art":"gods","navn":"Kvaste\u00adborg"}','{"art":"gods","navn":"Store\u00a0Kvasteborg"}','{"art":"gods","navn":"A\u030asborg"}','{"art":"gods","navn":"Kvaste█"}',
-  format('{"art":"gods","navn":"%s"}',repeat('k',201))]) x(v) \g /dev/null
+  format('{"art":"gods","navn":"%s"}',repeat('k',201)),'{"art":"gods","navn":"Store\u2009Kvasteborg"}','{"art":"gods","navn":"Kvaste\u200bborg"}','{"art":"gods","navn":"Kvasteborg\ufeff"}']) x(v) \g /dev/null
 SELECT pg_temp.tl3_nyproev('nøglen er en anden sum',:borg,'TILLAEG_NYT_MAAL_NOEGLE',ARRAY[repeat('a',64)],repeat('a',64)) \g /dev/null
 SELECT pg_temp.tl3_nyproev('nøglen er for den anden art',:borg,'TILLAEG_NYT_MAAL_NOEGLE',
   ARRAY[pg_temp.tl3_nyt('organisation','Kvasteborg')],pg_temp.tl3_nyt('organisation','Kvasteborg')) \g /dev/null
@@ -128,6 +128,7 @@ SELECT pg_temp.tl3_nyproev('findes: '||x.navn,jsonb_build_object('art',x.art,'na
 FROM (VALUES ('gods','Prøvelund',NULL),('gods','PRØVELUND',NULL),('gods','(Prøvelund)',NULL),('gods','SKYGGEslette',NULL),('gods','gammel kvistegård',NULL),
   ('organisation','KVISTEAMTET',NULL),('organisation','prøveregimentet',NULL),
   ('gods','Kvasteborg','UPDATE public.estate SET navn=''KVASTE''||chr(173)||''BORG'' WHERE id=-95124'),
+  ('gods','Kvasteborg','UPDATE public.estate SET navn=''Kvaste''||chr(8203)||''borg'' WHERE id=-95124'),
   ('organisation','Åsgårds Hof','UPDATE public.organisation SET navn=''A''||chr(778)||''sgårds  HOF'' WHERE id=-95132')) x(art,navn,sql) \g /dev/null
 -- To mål med samme navneform har samme nøgle. Den anden er derfor samme element, og den afvises, når den kommer igen med sit eget navn.
 DO $samme_navneform$
@@ -154,6 +155,9 @@ BEGIN
       PERFORM pg_temp.ts_tjek('godkendelsens kvittering',q-'nye_maal'=jsonb_build_object('status','skrevet','personer',0,'dispositioner',9,'afgoerelse_sha256',repeat('b',64))
         AND q->'nye_maal' IS NOT DISTINCT FROM to_jsonb(jsonb_array_length(v::jsonb)),q::text);
       PERFORM pg_temp.ts_tjek('listen læses tilbage',private.tillaeg_nye_maal(i)=CASE WHEN v IS NULL THEN '{}' ELSE ARRAY(SELECT jsonb_array_elements_text(v::jsonb)) END);
+      -- Kun den autorisation, godkendelsen har gemt summen af, gælder.
+      PERFORM pg_temp.tl3_uden_vagt(format('UPDATE private.creation_import_godkendelse SET payload_sha256=repeat(''c'',64) WHERE import_id=%L',i));
+      PERFORM pg_temp.ts_tjek('listen gælder ikke med en anden sum',private.tillaeg_nye_maal(i) IS NULL);
       RAISE EXCEPTION USING ERRCODE='P3210';
     EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
     END;
@@ -267,6 +271,12 @@ CREATE FUNCTION pg_temp.tl3_ord(p_navn text,p_felt jsonb) RETURNS text LANGUAGE 
   SELECT CASE WHEN p_felt ? 'kode' THEN p_felt->>'kode' WHEN p_felt ? 'tekst' THEN p_felt->>'tekst'
     ELSE substr(pg_temp.tl3_tekst(p_navn),(p_felt->>'char_from')::integer+1,(p_felt->>'char_to')::integer-(p_felt->>'char_from')::integer) END
 $$;
+-- Siden, hvor forslagets første støttende observation begynder.
+CREATE FUNCTION pg_temp.tl3_side(p_navn text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT o.page_from::text FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle
+    JOIN private.interpretation_observation io ON io.interpretation_id=c.id AND io.evidence_role='supporting' JOIN private.source_observation o ON o.id=io.observation_id
+   WHERE f.navn=p_navn ORDER BY io.ordinal LIMIT 1
+$$;
 CREATE FUNCTION pg_temp.tl3_skriv(p_navn text,p_payload jsonb,p_replay boolean DEFAULT false) RETURNS jsonb LANGUAGE sql AS $$
   SELECT pg_temp.tf_beslut(pg_temp.tf_id('l3-ny'),'forhold',noegle::text,p_payload,p_replay) FROM tf_forslag WHERE navn=p_navn
 $$;
@@ -292,7 +302,7 @@ BEGIN
       'vaerdi_tekst',v_rolle,'date_raw',v_per,'date_qualifier',v_type,'uforanderlig',true)),r::text);
     SELECT jsonb_strip_nulls(to_jsonb(x)) INTO r FROM public.citation x WHERE x.id=(k->>'citation_id')::bigint;
     PERFORM pg_temp.ts_tjek(p_navn||': citatet er udsnittet',r-'side'=jsonb_build_object('id',k->'citation_id','assertion_id',k->'assertion_id','source_id',-990061,
-      'citat_tekst',pg_temp.tl3_ord(p_navn,f->'citat')) AND r->>'side' ~ '^[0-9]+$',r::text);
+      'citat_tekst',pg_temp.tl3_ord(p_navn,f->'citat')) AND r->>'side'=pg_temp.tl3_side(p_navn),r::text);
     SELECT jsonb_strip_nulls(to_jsonb(x)) INTO r FROM public.conclusion x WHERE x.id=(k->>'conclusion_id')::bigint;
     PERFORM pg_temp.ts_tjek(p_navn||': konklusionen har intet stempel',r=jsonb_build_object('id',k->'conclusion_id','target_type','relation','target_id',k->'relation_id',
       'valgt_assertion_id',k->'assertion_id','status','afklaret'),r::text);
@@ -356,6 +366,7 @@ SELECT pg_temp.tl3_proev('formen: '||x.navn,'embede',x.p,'TILLAEG_FORHOLD_PAYLOA
   ('rollen uden slutning',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"char_from":0}')),('rollens sted som tekst',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"char_from":"0","char_to":6}')),
   ('en tom læst rolle',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"tekst":""}')),('en læst rolle med mellemrum',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"tekst":"Herold "}')),
   ('en dækket læst rolle',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"tekst":"Her███"}')),('en læst rolle, der ikke er NFC',pg_temp.tl3_med('embede','{forhold,0,rolle}',jsonb_build_object('tekst',U&'A\030amand'))),
+  ('en læst rolle med et usynligt mellemrum',pg_temp.tl3_med('embede','{forhold,0,rolle}','{"tekst":"Her\u200bold"}')),
   ('en læst periode som tal',pg_temp.tl3_med('embede','{forhold,0,periode}','{"tekst":1716}')),
   ('en lang læst rolle',pg_temp.tl3_med('embede','{forhold,0,rolle}',jsonb_build_object('tekst',repeat('h',201)))),
   ('perioden som tekst',pg_temp.tl3_med('embede','{forhold,0,periode}','"1716"')),('citatet som tekst',pg_temp.tl3_med('embede','{forhold,0,citat}','{"tekst":"Herold"}')),
@@ -374,8 +385,33 @@ SELECT pg_temp.tl3_proev('accepten er taget tilbage','embede',pg_temp.tl3_payloa
 SELECT pg_temp.tl3_proev('uden for målets forslag','embede',pg_temp.tl3_payload('embede'),'TILLAEG_UDEN_FOR_MAAL',
   'UPDATE private.tillaeg_udgivelse SET maal=maal||''{"fortolkninger":[]}''') \g /dev/null
 SELECT pg_temp.tl3_proev('et forslag med en grund','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_AFVIST',p_med=>'{}',p_accept=>false) \g /dev/null
+-- Et forslag, en tidligere kørsel accepterede, og som denne godkendelse har givet en grund.
+SELECT pg_temp.tl3_proev('accepteret, men med en anden grund','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_DAEKKET',
+  $q$INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,pakke_sha256,afgjort_af)
+     SELECT i.id,i.koersel,'forslag',private.import_vielse_noegle(c.id),'{"grund":"findes_allerede"}',repeat('a',64),'11000000-0000-0000-0000-00000000ca03'
+     FROM private.creation_import i,tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE i.import_key='l3-ny' AND f.navn='embede'$q$) \g /dev/null
+\set anden_udgivelse 'UPDATE private.creation_import_batch SET begin_xid=\'3\'::xid8 WHERE batch_id IN (SELECT batch_id FROM private.reimport_event WHERE element_id LIKE %L)'
+SELECT pg_temp.tl3_proev('accepteret i en anden udgivelse','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',format(:'anden_udgivelse','tillaeg:accept:%')) \g /dev/null
+SELECT pg_temp.tl3_proev('et nyt mål fra en anden udgivelse','nyt-gods',pg_temp.tl3_payload('nyt-gods'),'TILLAEG_NYT_MAAL_MANGLER',format(:'anden_udgivelse','tillaeg:nyt\_maal:%')) \g /dev/null
 SELECT pg_temp.tl3_proev('et forslag fra en anden batch','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_FREMMED',
   'UPDATE private.creation_import_godkendelse SET s3_batch_ids=ARRAY[gen_random_uuid()] WHERE import_id=pg_temp.tf_id(''l3-ny'')') \g /dev/null
+SELECT pg_temp.tl3_proev('et forslag fra en anden bog','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_FREMMED',
+  $q$UPDATE private.interpretation SET source_id=-97091 WHERE interpretation_key=(SELECT noegle FROM tf_forslag WHERE navn='embede')$q$) \g /dev/null
+SELECT pg_temp.tl3_proev('et forslag af en art, importen ikke skriver','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_FREMMED',
+  $q$CREATE OR REPLACE FUNCTION private.import_tillaeg_config(p_import_id uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $c$
+     SELECT (writer_config->'tillaeg')||'{"praedikater":["person.estate"]}' FROM private.reimport_writer_profile WHERE profile_id='l3-ny' $c$ $q$) \g /dev/null
+-- Støtten på flere sider: citatets side er den første observations, ikke den laveste eller den sidste.
+SELECT pg_temp.tl3_proev('siden er den første støttes','embede',pg_temp.tl3_payload('embede'),NULL,$q$
+  UPDATE private.interpretation_observation SET ordinal=2 WHERE interpretation_id=(SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='embede');
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  SELECT io.interpretation_id,x.id,x.rolle,x.nr FROM private.interpretation_observation io
+    JOIN private.interpretation_current c ON c.id=io.interpretation_id JOIN tf_forslag f ON f.noegle=c.interpretation_key AND f.navn='embede'
+    CROSS JOIN LATERAL (SELECT o.id,u.rolle,u.nr FROM (VALUES (0,'context',1),(1,'supporting',3)) u(k,rolle,nr)
+      JOIN LATERAL (SELECT so.id,row_number() OVER (ORDER BY so.id)-1 AS k FROM private.source_observation so
+        WHERE so.occurrence_id=(SELECT occurrence_id FROM private.source_observation WHERE id=io.observation_id) AND so.id<>io.observation_id) o ON o.k=u.k) x;
+  UPDATE private.source_observation o SET page_from=CASE io.ordinal WHEN 1 THEN 7 WHEN 2 THEN 6 ELSE 5 END,page_to=99 FROM private.interpretation_observation io
+    JOIN private.interpretation_current c ON c.id=io.interpretation_id JOIN tf_forslag f ON f.noegle=c.interpretation_key AND f.navn='embede'
+   WHERE o.id=io.observation_id$q$) \g /dev/null
 SELECT pg_temp.tl3_proev('støtten er fra en anden post','embede',pg_temp.tl3_payload('embede'),'TILLAEG_FORSLAG_FREMMED',
   $q$UPDATE private.interpretation_observation SET observation_id=(SELECT (post->'clauses'->>0)::uuid FROM tf_poster WHERE nr=95103)
      WHERE interpretation_id=(SELECT id FROM private.interpretation_current WHERE interpretation_key=(SELECT noegle FROM tf_forslag WHERE navn='embede'))$q$) \g /dev/null
@@ -419,6 +455,8 @@ FROM (VALUES ('udgivet i går','gods','estate',-95124,'status=''publiceret'',pub
   ('fristen er lukket','gods','estate',-95124,'status=''publiceret'',publiceret_at=clock_timestamp(),vindue_lukket_at=clock_timestamp(),vindue_lukket_grund=''prøven''',NULL),
   ('fortrudt','embede','organisation',-95132,'status=''fortrudt'',publiceret_at=NULL',NULL),
   ('en anden tabel med samme id','gods','organisation',-95124,'status=''publiceret'',publiceret_at=clock_timestamp()',NULL)) x(navn,sag,tabel,id,saet,kode) \g /dev/null
+SELECT pg_temp.tl3_proev('et mål, importen selv har oprettet, er ikke en andens','gods',pg_temp.tl3_payload('gods'),NULL,
+  format(replace(:'skrevet_af','(SELECT id FROM private.creation_import WHERE import_key=''l3-andet'')','import_id'),'estate',-95124,'updated_at=updated_at')) \g /dev/null
 
 -- Rolle, periode og citat.
 SELECT pg_temp.tl3_proev('rollen på et gods: '||x.v,'gods',pg_temp.tl3_med('gods','{forhold,0,rolle}',x.v::jsonb),'TILLAEG_FORHOLD_ROLLE')
@@ -431,6 +469,7 @@ FROM (VALUES ('1731-1712','TILLAEG_FORHOLD_PERIODE'),('samme Aar','TILLAEG_FORHO
 SELECT pg_temp.tl3_proev('læst, men står i teksten: '||x.sag||' '||x.felt||' '||x.v,x.sag,pg_temp.tl3_med(x.sag,format('{forhold,0,%s}',x.felt),jsonb_build_object('tekst',x.v)),x.kode)
 FROM (VALUES ('embede','rolle','Oberst','TILLAEG_LAEST_STAAR_I_TEKSTEN'),('embede','periode','1716','TILLAEG_LAEST_STAAR_I_TEKSTEN'),('embede','rolle','Oberst ved Prøveregimentet','TILLAEG_LAEST_STAAR_I_TEKSTEN'),
   ('rang','rolle','Generalmajorer','TILLAEG_LAEST_STAAR_I_TEKSTEN'),('naevnt','rolle','Foged i Kvisteamtet','TILLAEG_LAEST_STAAR_I_TEKSTEN'),('gods','periode','1712-31','TILLAEG_LAEST_STAAR_I_TEKSTEN'),
+  ('embede','rolle','OBERST','TILLAEG_LAEST_STAAR_I_TEKSTEN'),('hof','rolle','hofjunker ved DET opdigtede','TILLAEG_LAEST_STAAR_I_TEKSTEN'),
   ('rang','rolle','Generalmajor',NULL),('gods','periode','1712',NULL),('embede','rolle','Amtmand ved Prøveregimentet',NULL)) x(sag,felt,v,kode) \g /dev/null
 -- Første forekomst er midt i et ord, den anden er et helt.
 SELECT pg_temp.tl3_proev('læst, men står i teksten anden gang','krig',jsonb_set(pg_temp.tl3_med('krig','{forhold,0,rolle}','{"tekst":"Ridder"}'),'{forhold,0,citat}','{"char_from":0,"char_to":14}'),
@@ -440,7 +479,8 @@ FROM (VALUES ('citat','{"char_from":0,"char_to":5}'),('citat','{"char_from":0,"c
   ('citat','{"char_from":6,"char_to":18}'),('citat','{"char_from":7,"char_to":12}'),('rolle','{"char_from":13,"char_to":18}'),('periode','{"char_from":7,"char_to":10}'),
   ('periode','{"char_from":6,"char_to":11}')) x(felt,v) \g /dev/null
 
--- Dubletter: samme person eller en i hendes gruppe, mål, rolle og periode, hvem der end har skrevet det. Alt andet er et andet forhold.
+-- Dubletter: samme person eller en i hendes gruppe, mål, rolle og periode, hvem der end har skrevet det. Alt andet er et andet forhold. En periode er den
+-- samme, når den er skrevet ens eller læses til de samme fire grænser.
 \set emb 'SELECT public.red_tilfoej_embede(%s,%s,%L,%L,%L,-97091,NULL,\'Prøvebogens ord\')'
 SELECT pg_temp.tl3_proev('findes: '||x.navn,'embede',pg_temp.tl3_payload('embede'),x.kode,p_kald=>format(:'emb',x.person,x.org,x.rolle,x.per,x.naevnt))
 FROM (VALUES ('redaktørens embede',-95101,-95131,'Oberst','1716',false,'TILLAEG_FORHOLD_FINDES'),('med mellemrum og »nævnt som«',-95101,-95131,' Oberst ',' 1716 ',true,'TILLAEG_FORHOLD_FINDES'),
@@ -452,6 +492,27 @@ SELECT pg_temp.tl3_proev('findes uden periode: '||coalesce('»'||x.per||'«','in
 FROM (VALUES (NULL),(''),('  ')) x(per) \g /dev/null
 SELECT pg_temp.tl3_proev('findes: redaktørens ejerforhold','gods',pg_temp.tl3_payload('gods'),'TILLAEG_FORHOLD_FINDES',
   p_kald=>'SELECT public.red_tilfoej_ejerforhold(-95101,-95124,''medejer'',''1712-31'',-97091,NULL,''Prøvebogens ord'')') \g /dev/null
+SELECT pg_temp.tl3_proev('findes, periode skrevet '||quote_nullable(x.per),'gods',pg_temp.tl3_payload('gods'),x.kode,
+  p_kald=>format('SELECT public.red_tilfoej_ejerforhold(-95101,-95121,''ejer'',%L,-97091,NULL,''Prøvebogens ord'')',x.per))
+FROM (VALUES ('1712–31','TILLAEG_FORHOLD_FINDES'),('1712-1731','TILLAEG_FORHOLD_FINDES'),('1712 - 31','TILLAEG_FORHOLD_FINDES'),('(1712-31)','TILLAEG_FORHOLD_FINDES'),
+  ('1712-32',NULL),('1712-',NULL),('-1731',NULL),('1712',NULL),('1712 o. 31',NULL),(NULL,NULL)) x(per,kode) \g /dev/null
+-- Redaktøren har rettet et forhold: bogens udsagn står stadig på det, og derfor findes det. Også hendes egen nye rolle og periode tæller.
+SELECT pg_temp.tl3_proev('findes, men rettet til '||x.rolle||' '||coalesce(x.per,'uden periode'),'gods',pg_temp.tl3_payload('gods'),x.kode,
+  p_kald=>format('SELECT public.red_ret_ejerforhold(public.red_tilfoej_ejerforhold(-95101,-95121,%L,%L,-97091,NULL,''Prøvebogens ord''),%L,%L)',x.foer,x.per1,x.rolle,x.per))
+FROM (VALUES ('ejer','1712-1731','medejer','1712-31','TILLAEG_FORHOLD_FINDES'),('ejer','1712–31','ejer','1713-31','TILLAEG_FORHOLD_FINDES'),('ejer','1712-31','ejer',NULL,'TILLAEG_FORHOLD_FINDES'),
+  ('lejer','1690','ejer','1712–1731','TILLAEG_FORHOLD_FINDES'),('ejer','1690','lejer','1712-31',NULL),('lejer','1712-31','ejer','1690',NULL)) x(foer,per1,rolle,per,kode) \g /dev/null
+-- En påstand uden en rolle siger kun noget om perioden.
+SELECT pg_temp.tl3_proev('findes, og påstanden har ingen rolle','gods',pg_temp.tl3_payload('gods'),'TILLAEG_FORHOLD_FINDES',$q$
+  INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES (-95161,'person',-95101,'estate',-95121,'ejer','1700');
+  INSERT INTO public.assertion(target_type,target_id,date_raw,uforanderlig) VALUES ('relation',-95161,'1712–31',true)$q$) \g /dev/null
+-- Et gods og en organisation kan have samme id.
+SELECT pg_temp.tl3_proev('samme id i den anden tabel er et andet mål','embede',pg_temp.tl3_payload('embede'),NULL,$q$
+  INSERT INTO public.estate(id,navn) VALUES (-95131,'Tvillingegård');
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES ('person',-95101,'estate',-95131,'Oberst','1716')$q$) \g /dev/null
+SELECT pg_temp.tl3_proev('en påstand på et faktum med forholdets id tæller ikke','embede',pg_temp.tl3_payload('embede'),NULL,$q$
+  INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES (-95162,'person',-95101,'organisation',-95131,'Major','1699');
+  INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-95162,'person',-95101,'titel');
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,uforanderlig) VALUES ('fact',-95162,'Oberst','1716',true)$q$) \g /dev/null
 SELECT pg_temp.tl3_proev('to ens i listen','gods',pg_temp.tl3_med('gods','{forhold,1}',pg_temp.tl3_payload('gods')#>'{forhold,0}'),'TILLAEG_FORHOLD_FINDES') \g /dev/null
 SELECT pg_temp.tl3_proev('et tidligere element har skrevet det','koeb',pg_temp.tl3_med('koeb','{forhold}',jsonb_build_array(
     pg_temp.tl3_led('koeb','{"id":-95121}','{"kode":"ejer"}','{"tekst":"1712-31"}'))),'TILLAEG_FORHOLD_FINDES',p_med=>ARRAY['koeb','gods'],

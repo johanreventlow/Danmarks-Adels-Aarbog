@@ -462,13 +462,24 @@ BEGIN
     v:=private.tillaeg_maal_navneform(x->>'navn'); n:=n+1;
     PERFORM pg_temp.tl3_tjek('navneform nr. '||n,v IS NOT DISTINCT FROM x->>'form',format('%s gav »%s«, forventede »%s«',x->'navn',v,x->>'form'));
   END LOOP;
-  PERFORM pg_temp.tl3_tjek('eksempelfilen er læst',n>=16);
+  PERFORM pg_temp.tl3_tjek('eksempelfilen er læst',n>=18);
   FOR x IN SELECT jsonb_array_elements(f->'noegler') LOOP
     PERFORM pg_temp.tl3_tjek('nøglen på et nyt mål',private.tillaeg_maal_noegle(x->>'art',x->>'navn')=x->>'noegle',x::text);
   END LOOP;
   -- Hvert blanktegn i listen og parenteserne.
   PERFORM pg_temp.tl3_tjek('navneform: alle blanktegn',private.tillaeg_maal_navneform('a'||chr(c)||'b')='a b',c::text)
     FROM unnest(ARRAY[9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,40,41]) c;
+  PERFORM pg_temp.tl3_tjek('navneform: usynlige tegn',private.tillaeg_maal_navneform('a'||chr(c)||'b')='ab',c::text)
+    FROM unnest(ARRAY[173,8203,8204,8205,8206,8207,8234,8235,8236,8237,8238,8288,8289,8290,8291,8292,65279]) c;
+  -- Sådan må et navn og et læst ord skrives. maal_navn_ok i faktatillaeg_opslag.py er den samme regel.
+  FOR x IN SELECT jsonb_array_elements(f->'skrives') LOOP
+    PERFORM pg_temp.tl3_tjek('skrives: '||(x->>'navn'),private.tillaeg_kort_tekst_ok(x->>'navn')=(x->'ok')::boolean,x::text);
+  END LOOP;
+  PERFORM pg_temp.tl3_tjek('skrives: tegn '||c,private.tillaeg_kort_tekst_ok('Prøve'||chr(c)||'lund') IS FALSE)
+    FROM (SELECT generate_series(1,31) UNION ALL SELECT generate_series(127,160) UNION ALL SELECT generate_series(8192,8207) UNION ALL SELECT generate_series(8232,8239)
+      UNION ALL SELECT generate_series(8287,8303) UNION ALL SELECT unnest(ARRAY[173,5760,9608,12288,65279])) x(c);
+  PERFORM pg_temp.tl3_tjek('skrives: længden',private.tillaeg_kort_tekst_ok(repeat('ø',200)) AND NOT private.tillaeg_kort_tekst_ok(repeat('ø',201)));
+  PERFORM pg_temp.tl3_tjek('skrives: NULL',private.tillaeg_kort_tekst_ok(NULL) IS FALSE);
   PERFORM pg_temp.tl3_tjek('navneform: NULL',private.tillaeg_maal_navneform(NULL) IS NULL);
   INSERT INTO tl3_ok VALUES ('l3_navneform');
 END $navneform$;

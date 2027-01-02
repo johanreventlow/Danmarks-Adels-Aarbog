@@ -2342,7 +2342,7 @@ END $rls_tillaeg_faktum$;
 DO $rls_tillaeg_l3$
 BEGIN
   IF to_regprocedure('private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
-    REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
+    REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_kort_tekst_ok(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
       private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_forhold_felt(jsonb,text),
       private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb)
       FROM PUBLIC,anon,authenticated,service_role;

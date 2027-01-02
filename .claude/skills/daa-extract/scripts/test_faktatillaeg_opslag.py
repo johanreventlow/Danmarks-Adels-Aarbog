@@ -492,6 +492,19 @@ def test_navneform_ens_med_sql(c):
     assert o.maal_navneform(c["navn"]) == c["form"]
 
 
+@pytest.mark.parametrize("c", FORMER["skrives"], ids=lambda c: ascii(c["navn"]))
+def test_navn_ok_ens_med_sql(c):
+    """Samme regel som private.tillaeg_kort_tekst_ok."""
+    assert o.maal_navn_ok(c["navn"]) is c["ok"]
+
+
+def test_navn_ok_tegn_og_laengde():
+    tegn = [*range(1, 32), *range(127, 161), *range(8192, 8208), *range(8232, 8240), *range(8287, 8304), 173, 5760, 9608, 12288, 65279]
+    assert [c for c in tegn if o.maal_navn_ok(f"Prøve{chr(c)}lund")] == []
+    assert o.maal_navn_ok("ø" * 200) and not o.maal_navn_ok("ø" * 201)
+    assert not o.maal_navn_ok("Prøvelund\n")
+
+
 @pytest.mark.parametrize("c", FORMER["noegler"], ids=lambda c: f"{c['art']}-{ascii(c['navn'])}")
 def test_maal_noegle_ens_med_sql(c):
     assert o.maal_noegle(c["art"], c["navn"]) == c["noegle"]

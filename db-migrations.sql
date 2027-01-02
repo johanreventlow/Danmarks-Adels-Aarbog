@@ -107995,7 +107995,7 @@ BEGIN
 END $$;
 
 -- Opgave 2 og 3: trinnene nyt_maal og forhold. Kroppene er de sidste i schema.sql.
--- Navneformen, som et nyt mål sammenlignes på: små bogstaver, ét mellemrum, NFC, uden blød bindestreg og uden parentestegn (det, der står i parentesen,
+-- Navneformen, som et nyt mål sammenlignes på: små bogstaver, ét mellemrum, NFC, uden usynlige tegn og uden parentestegn (det, der står i parentesen,
 -- bliver: »Prøve (Testø)« og »Prøve (Opdigtland)« er to steder). Den er sikkerhedsnettet; den rigere søgning ligger i faktatillaeg_opslag.py, hvis
 -- maal_navneform er den samme regel. tests/fixtures/maal-navneform-cases.json læses af begge prøver. Kollationen er skrevet på, så svaret er ens i alle baser.
 CREATE OR REPLACE FUNCTION private.tillaeg_maal_navneform(p_navn text)
@@ -108003,9 +108003,20 @@ RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_cata
 DECLARE
   c_blank constant text:=chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)||chr(5760)||chr(8192)||chr(8193)||chr(8194)
     ||chr(8195)||chr(8196)||chr(8197)||chr(8198)||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)||chr(12288)||'()';
+  c_usynlig constant text:=chr(173)||chr(8203)||chr(8204)||chr(8205)||chr(8206)||chr(8207)||chr(8234)||chr(8235)||chr(8236)||chr(8237)||chr(8238)
+    ||chr(8288)||chr(8289)||chr(8290)||chr(8291)||chr(8292)||chr(65279);
 BEGIN
-  RETURN btrim(regexp_replace(lower(normalize(translate(p_navn,c_blank||chr(173),repeat(' ',length(c_blank))),NFC) COLLATE "und-x-icu"),' +',' ','g'),' ');
+  RETURN btrim(regexp_replace(lower(normalize(translate(p_navn,c_blank||c_usynlig,repeat(' ',length(c_blank))),NFC) COLLATE "und-x-icu"),' +',' ','g'),' ');
 END $tillaeg_maal_navneform$;
+
+-- Et navn eller et læst ord, som det må skrives: højst 200 tegn med mindst ét ordtegn, samlede tegn (NFC), ét almindeligt mellemrum ad gangen og ingen i
+-- enderne, og hverken styretegn, andre blanktegn, usynlige tegn eller dækket tekst. maal_navn_ok i faktatillaeg_opslag.py er den samme regel.
+CREATE OR REPLACE FUNCTION private.tillaeg_kort_tekst_ok(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_kort_tekst_ok$
+BEGIN
+  RETURN length(p_tekst)<=200 AND private.tillaeg_har_ordtegn(p_tekst) AND p_tekst=normalize(p_tekst,NFC)
+    AND p_tekst !~ U&'^ | $|  |[\0001-\001F\007F-\00A0\00AD\1680\2000-\200F\2028-\202F\205F-\206F\2588\3000\FEFF]';
+END $tillaeg_kort_tekst_ok$;
 
 -- Nøglen i elementet tillaeg:nyt_maal:<nøgle> og i godkendelsens liste nye_maal.
 CREATE OR REPLACE FUNCTION private.tillaeg_maal_noegle(p_art text,p_navn text)
@@ -108044,9 +108055,7 @@ BEGIN
   v_navn:=p_payload->>'navn';
   v_form:=private.tillaeg_maal_navneform(v_navn);
   IF p_payload-ARRAY['art','navn'] IS DISTINCT FROM '{}' OR (p_payload->>'art' IN ('gods','organisation')) IS NOT TRUE
-     OR jsonb_typeof(p_payload->'navn') IS DISTINCT FROM 'string' OR length(v_navn)>200 OR NOT private.tillaeg_har_ordtegn(v_navn)
-     -- Navnet vises, som det står: ét mellemrum ad gangen, ingen i enderne, samlede tegn og hverken styretegn, blød bindestreg eller dækkede tegn.
-     OR v_navn<>normalize(v_navn,NFC) OR v_navn ~ U&'^ | $|  |[\0001-\001F\007F-\00A0\00AD\2028\2029\2588]' THEN
+     OR jsonb_typeof(p_payload->'navn') IS DISTINCT FROM 'string' OR NOT private.tillaeg_kort_tekst_ok(v_navn) THEN
     RAISE EXCEPTION 'TILLAEG_NYT_MAAL_PAYLOAD_UGYLDIG';
   END IF;
   IF p_noegle IS DISTINCT FROM private.tillaeg_maal_noegle(p_payload->>'art',v_navn) THEN RAISE EXCEPTION 'TILLAEG_NYT_MAAL_NOEGLE'; END IF;
@@ -108071,20 +108080,21 @@ END $tillaeg_trin_nyt_maal$;
 -- være klippet af teksten, afvises: bindingen gemmer kun dens sum, og den skal aldrig stå for noget, der kan vises i bogen.
 CREATE OR REPLACE FUNCTION private.tillaeg_forhold_felt(p_felt jsonb,p_tekst text)
 RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_forhold_felt$
-DECLARE v text; v_fra integer:=0; v_naeste integer;
+DECLARE v text; v_fra integer:=0; v_naeste integer; v_t text; v_o text;
 BEGIN
   IF jsonb_typeof(p_felt) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG'; END IF;
   IF p_felt ? 'tekst' THEN
     v:=p_felt->>'tekst';
-    IF p_felt-'tekst'::text<>'{}' OR jsonb_typeof(p_felt->'tekst')<>'string' OR length(v)>200 OR NOT private.tillaeg_har_ordtegn(v)
-       OR v<>normalize(v,NFC) OR v ~ U&'^ | $|  |[\0001-\001F\007F-\00A0\00AD\2028\2029\2588]' THEN
+    IF p_felt-'tekst'::text<>'{}' OR jsonb_typeof(p_felt->'tekst')<>'string' OR NOT private.tillaeg_kort_tekst_ok(v) THEN
       RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
     END IF;
+    -- Uden forskel på store og små bogstaver; stederne regnes i de små, for et tegn kan blive til to.
+    v_t:=lower(p_tekst COLLATE "und-x-icu"); v_o:=lower(v COLLATE "und-x-icu");
     LOOP
-      v_naeste:=strpos(substr(p_tekst,v_fra+1),v);
+      v_naeste:=strpos(substr(v_t,v_fra+1),v_o);
       EXIT WHEN v_naeste=0;
       v_fra:=v_fra+v_naeste;   -- forekomsten begynder efter v_fra-1 tegn
-      IF NOT private.tillaeg_deler_ord(p_tekst,v_fra-1) AND NOT private.tillaeg_deler_ord(p_tekst,v_fra-1+length(v)) THEN
+      IF NOT private.tillaeg_deler_ord(v_t,v_fra-1) AND NOT private.tillaeg_deler_ord(v_t,v_fra-1+length(v_o)) THEN
         RAISE EXCEPTION 'TILLAEG_LAEST_STAAR_I_TEKSTEN';
       END IF;
     END LOOP;
@@ -108106,8 +108116,9 @@ END $tillaeg_forhold_felt$;
 --      "periode":<felt> | null, "naevnt_som":true|false (kun embeder), "citat":{"char_from":n,"char_to":m}}]}
 -- Et felt læses af private.tillaeg_forhold_felt. Rækkerne er som Redaktionens egne (red_tilfoej_ejerforhold og red_tilfoej_embede), men uden ændringssæt
 -- og stempel, så oprindelsen er bogens. Findes forholdet, stopper alt (TILLAEG_FORHOLD_FINDES): samme person eller en i hendes samme_som-gruppe, samme
--- mål, og samme rolle og periode som forholdet har nu. Ordene sammenlignes i navneformen (private.tillaeg_maal_navneform), og en tom periode er ingen
--- periode. Hverken kilden eller »nævnt som« gør et forhold til et andet. Det gælder også to ens i samme liste og et, et tidligere element har skrevet.
+-- mål, og samme rolle og periode, som forholdet har nu, eller som en af dets påstande siger (redaktøren kan have rettet forholdet). Ordene sammenlignes i
+-- navneformen (private.tillaeg_maal_navneform), og en tom periode er ingen periode. To perioder er også ens, når private.laes_periode læser dem til de samme
+-- fire grænser (»1712-31« og »1712–1731«). Hverken kilden eller »nævnt som« gør et forhold til et andet. Det gælder også to ens i samme liste og et, et tidligere element har skrevet.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_forhold(
   p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_forhold$
@@ -108117,7 +108128,7 @@ DECLARE
   v_ark private.creation_import_godkendelse%ROWTYPE;
   v_regel private.interpretation_promotion_rule%ROWTYPE;
   v_person bigint; v_grund text; v_tekst text; v_poster uuid[]; v_side integer; v_foer jsonb;
-  f jsonb; v_art text; v_maal bigint; v_rolle text; v_periode text; v_status text; v_citat text; v_type text; v_rolle_ev jsonb; v_periode_ev jsonb;
+  f jsonb; v_art text; v_maal bigint; v_rolle text; v_periode text; v_laest record; v_citat text; v_type text; v_rolle_ev jsonb; v_periode_ev jsonb;
   v_relation bigint; v_assertion bigint; v_citation bigint; v_conclusion bigint; v_promotion uuid; v_valideret record;
   v_svar jsonb[]:='{}'; v_bevisled jsonb[]:='{}'; n integer;
 BEGIN
@@ -108135,6 +108146,7 @@ BEGIN
   -- Forslaget, som i trinnet faktum: godkendt, grundlagets, i målet, uden grund, ikke dækket og accepteret i denne udgivelse.
   SELECT * INTO v_ark FROM private.creation_import_godkendelse WHERE import_id=p_import.id AND koersel=p_import.koersel;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  -- Kilden er et ekstra værn: private.tillaeg_forslag giver kun forslag fra den.
   IF v_forslag.source_id IS DISTINCT FROM p_import.source_id
      OR (private.import_tillaeg_config(p_import.id)->'praedikater' ? v_forslag.predicate) IS NOT TRUE
      OR NOT EXISTS (SELECT 1 FROM private.tillaeg_forslag(p_import.source_id,v_ark.s3_batch_ids,v_forslag.interpretation_key) x WHERE x.id=v_forslag.id) THEN
@@ -108155,6 +108167,7 @@ BEGIN
        AND e.payload#>'{result_receipt,interpretation_id}'=to_jsonb(v_forslag.id)) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_IKKE_ACCEPTERET'; END IF;
 
   -- Personen: personaens, grundlagets og død. En nulevende får aldrig et forhold herfra, heller ikke i et tillæg uden grundlag.
+  -- decision_status er et ekstra værn: en CHECK på tabellen kræver, at kun en accepteret afgørelse har en person.
   IF NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=v_forslag.source_persona_id
                    AND i.decision_status='accepted' AND i.canonical_person_id=v_person) THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
   PERFORM private.tillaeg_person_ok(p_import.id,v_person);
@@ -108234,19 +108247,22 @@ BEGIN
         RAISE EXCEPTION 'TILLAEG_FORHOLD_ROLLE';
       END IF;
     END IF;
-    v_periode:=NULL; v_periode_ev:='null';
-    IF f->'periode'<>'null' THEN
-      v_periode:=private.tillaeg_forhold_felt(f->'periode',v_tekst);
+    v_periode:=CASE WHEN f->'periode'<>'null' THEN private.tillaeg_forhold_felt(f->'periode',v_tekst) END; v_periode_ev:='null';
+    SELECT * INTO v_laest FROM private.laes_periode(v_periode);
+    IF v_periode IS NOT NULL THEN
       v_periode_ev:=CASE WHEN f->'periode' ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(v_periode,'UTF8')),'hex')) ELSE f->'periode' END;
-      SELECT l.status INTO v_status FROM private.laes_periode(v_periode) l;
-      IF v_status='omvendt' OR (v_status IS DISTINCT FROM 'laest' AND v_periode !~ '[0-9]{3,4}') THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PERIODE'; END IF;
+      IF v_laest.status='omvendt' OR (v_laest.status IS DISTINCT FROM 'laest' AND v_periode !~ '[0-9]{3,4}') THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PERIODE'; END IF;
     END IF;
     v_citat:=private.tillaeg_forhold_felt(f->'citat',v_tekst);
     v_type:=CASE WHEN f->'naevnt_som'='true' THEN 'floruit' END;
 
     IF EXISTS (SELECT 1 FROM public._samme_som_gruppe(v_person) g JOIN public.relation r ON r.subjekt_type='person' AND r.subjekt_id=g.pid
-                WHERE r.objekt_type=v_art AND r.objekt_id=v_maal AND private.tillaeg_maal_navneform(r.rolle)=private.tillaeg_maal_navneform(v_rolle)
-                  AND coalesce(private.tillaeg_maal_navneform(r.periode_raw),'')=coalesce(private.tillaeg_maal_navneform(v_periode),'')) THEN
+                CROSS JOIN LATERAL (SELECT r.rolle,r.periode_raw
+                  UNION ALL SELECT coalesce(a.vaerdi_tekst,r.rolle),a.date_raw FROM public.assertion a WHERE a.target_type='relation' AND a.target_id=r.id) x(rolle,periode)
+                WHERE r.objekt_type=v_art AND r.objekt_id=v_maal AND private.tillaeg_maal_navneform(x.rolle)=private.tillaeg_maal_navneform(v_rolle)
+                  AND (coalesce(private.tillaeg_maal_navneform(x.periode),'')=coalesce(private.tillaeg_maal_navneform(v_periode),'')
+                    OR (v_laest.status='laest' AND EXISTS (SELECT 1 FROM private.laes_periode(x.periode) l WHERE l.status='laest'
+                      AND (l.start_min,l.start_max,l.end_min,l.end_max) IS NOT DISTINCT FROM (v_laest.start_min,v_laest.start_max,v_laest.end_min,v_laest.end_max))))) THEN
       RAISE EXCEPTION 'TILLAEG_FORHOLD_FINDES';
     END IF;
     INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type)
@@ -108309,7 +108325,7 @@ RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUA
      ARRAY['relation','assertion','citation','conclusion','private.interpretation_promotion'])
 $tillaeg_trin$;
 
-REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
+REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_kort_tekst_ok(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
   private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_forhold_felt(jsonb,text),
   private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
