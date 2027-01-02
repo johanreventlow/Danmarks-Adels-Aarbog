@@ -43,6 +43,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - *Fravalgt:* en omskrivning fra grunden. Datamodellen, Supabase, slægtskabsberegningen, bøgernes læseregler og testene bevares. De svage steder (importens styring,
   afgørelsen af samme person i både database og apps, og appenes direkte læsning af tabeller) tages ét ad gangen.
 - **Adgangskravene i roadmappet:** posten er en rækkefølge og ikke en plan for implementering. Hvert trin får sin egen plan med færdigbevis og review-budget, før det bygges.
+## Slægternes fil på Vercel venter, og redaktøren får også udsnittet (2027-01-02, #622)
+
+- **Filen bygges ikke nu.** Projektejeren er foreløbig den eneste bruger, og en gemt kopi hjælper mest, når mange gæster deler den. Designet
+  (`docs/superpowers/specs/2027-01-02-slaegtens-fil-vercel-622-design.md`) tages op, når siden får rigtige gæster.
+- **Redaktøren henter også kun slægten** på slægtens side og kort. Før var hun undtaget, så den, der brugte siden, mærkede ingen forskel.
+  Resten hentes bagefter i baggrunden, fordi hendes personsider bruger hele registret.
 
 ## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
 

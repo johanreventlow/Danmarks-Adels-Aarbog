@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #622 punkt 1b, trin 1: udsnit af registret (én slægt, to personers aner, navnelisten, besiddelsernes slægter).
 #   bash tests/sql/test-udsnit-622.sh <databasepræfiks> [--skriv]
-# Gæstens svar i den lille base ligger i tests/fixtures/udsnit-622.json til web/src/data/__tests__/udsnit622.test.ts; testen kræver, at filen er ens
+# Gæstens svar i den lille base ligger i tests/fixtures/udsnit-622.json og redaktørens i udsnit-622-redaktoer.json til web/src/data/__tests__/udsnit622.test.ts; testen kræver, at filen er ens
 # med databasens svar nu. --skriv skriver den i stedet.
 # Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer), <præfiks>_l til lofterne og henter for
 # gæst, medlem og redaktør de rækker, kalderen selv kan læse. udsnit_622_facit.py regner det ventede svar af dem. Først prøves facittet selv: mod svar
@@ -334,7 +334,7 @@ def pladser(svar, fuld):
     return [nr[json.dumps(x, sort_keys=True)] for x in svar]
 d, par = data['u', 'gaest'], laes('u-gaest-par')
 ens('par og enkelte er hentet af samme base', par['fuld'], d['fuld'])
-fuld = {**d['fuld'], 'slaegter_uden_linje': d['uden_linje']}; svar, nr, opslag = [], {}, {}
+fuld = {**d['fuld'], 'slaegter_uden_linje': d['uden_linje']}; nr, opslag = {}, {}
 def gem(navn, v):
     if v is not None: v = json.dumps(pladser(v, fuld), sort_keys=True); v = nr.setdefault(v, len(nr))
     opslag[navn] = v
@@ -342,12 +342,19 @@ for k, v in d.items():
     if k.partition(' ')[0] in ('slægt', 'person') or k.partition(' ')[0] == 'aner' and k.count(' ') == 1: gem(k, v)
 for i, (k, v) in enumerate((k, v) for k, v in par.items() if k.startswith('aner ')):
     if i % 9 == 0: gem(k, v)
-ny = {'slaegter': [s for s in d['slaegter'] if s['status'] in ('active', 'historical')], 'ejere': d['ejere'], 'godser': d['godser'], 'besiddelser': d['besiddelser']['besiddelser'],
-      'fuld': fuld, 'opslag': opslag, 'svar': [json.loads(x) for x in nr]}
-fil = 'tests/fixtures/udsnit-622.json'; tekst = '{\n' + ',\n'.join(f'"{k}":{json.dumps(v, ensure_ascii=False, separators=(",", ":"))}' for k, v in ny.items()) + '\n}\n'
-if sys.argv[2]: open(fil, 'w', encoding='utf-8').write(tekst); print(f'SKREVET {fil}: {len(tekst) // 1000} kB, {len(nr)} forskellige svar på {len(opslag)} opslag')
-elif json.load(open(fil, encoding='utf-8')) != ny: sys.exit(f'{fil} er ikke databasens svar længere; kør testen med --skriv, og se ændringen igennem')
-else: print(f'OK {fil} er databasens svar')
+def skriv(fil, slaegter):
+    ny = {'slaegter': slaegter, 'ejere': d['ejere'], 'godser': d['godser'], 'besiddelser': d['besiddelser']['besiddelser'],
+          'fuld': fuld, 'opslag': opslag, 'svar': [json.loads(x) for x in nr]}
+    tekst = '{\n' + ',\n'.join(f'"{k}":{json.dumps(v, ensure_ascii=False, separators=(",", ":"))}' for k, v in ny.items()) + '\n}\n'
+    if sys.argv[2]: open(fil, 'w', encoding='utf-8').write(tekst); print(f'SKREVET {fil}: {len(tekst) // 1000} kB, {len(nr)} forskellige svar på {len(opslag)} opslag')
+    elif json.load(open(fil, encoding='utf-8')) != ny: sys.exit(f'{fil} er ikke databasens svar længere; kør testen med --skriv, og se ændringen igennem')
+    else: print(f'OK {fil} er databasens svar')
+skriv('tests/fixtures/udsnit-622.json', [s for s in d['slaegter'] if s['status'] in ('active', 'historical')])
+# Redaktøren ser også det skjulte og de slægter, der ikke er udgivet; hendes sider er kun slægternes.
+d = data['u', 'redaktion']; fuld = {**d['fuld'], 'slaegter_uden_linje': d['uden_linje']}; nr, opslag = {}, {}
+for k, v in d.items():
+    if k.startswith('slægt '): gem(k, v)
+skriv('tests/fixtures/udsnit-622-redaktoer.json', d['slaegter'])
 
 # Databasens svar for hver slægt og person, i alle roller og tilstande.
 antal = collections.Counter()
