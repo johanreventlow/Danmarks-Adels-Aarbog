@@ -157,6 +157,8 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   valgtRef.current = valgt;
   const visNyeRef = useRef(visNye);
   visNyeRef.current = visNye;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   useEffect(() => {
     const el = flade.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -204,6 +206,8 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     gem(egenVis.current);
     egenVis.current = vis;
     saet(RENT, { slags: 'vis' });
+    // Kun selve skiftet er et skridt; resten læses, som det er i samme øjeblik.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vis]);
   // Et valg udefra (søgning, »Skift«, »Sæt i midten«, browserens Tilbage) gør personen til ny midte, eller til svaret på »I familie med hvem?«.
   const foerste = useRef(true);
@@ -219,6 +223,8 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     if (valgt === midte && !spor && !gren) { kamera.current = { slags: 'vis' }; setS((g) => ({ ...g, ingen: null, soeger: null })); return; }
     gem(vis, foer);
     saet({ ...RENT, midte: valgt }, { slags: 'vis' });
+    // Kun et nyt valg flytter træet; ellers ville hver udfoldning blive læst som et valg udefra.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valgt, nulstilToken]);
 
   // ── Handlinger ────────────────────────────────────────────────────────────
@@ -294,7 +300,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
       }
       const [a, b] = [...fingre.current.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = flade.current!.getBoundingClientRect();
       anvend({ ...u, x: u.x + dx / 2, y: u.y + dy / 2 }, false);
-      if (knib.current) zoom(d / knib.current, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
+      if (knib.current) zoomRef.current(d / knib.current, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
       knib.current = d;
       flyttet.current = 99;
     };
@@ -303,14 +309,14 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     const hjul = (e: WheelEvent) => {
       e.preventDefault();
       const r = flade.current!.getBoundingClientRect(), u = udsnit.current, mus = !e.deltaX && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
-      if (e.ctrlKey || e.metaKey || mus) zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004)), e.clientX - r.left, e.clientY - r.top);
+      if (e.ctrlKey || e.metaKey || mus) zoomRef.current(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004)), e.clientX - r.left, e.clientY - r.top);
       else anvend({ ...u, x: u.x - e.deltaX, y: u.y - e.deltaY }, false);
     };
     const el = flade.current!;
     addEventListener('pointermove', flyt); addEventListener('pointerup', slip); addEventListener('pointercancel', slip);
     el.addEventListener('wheel', hjul, { passive: false });
     return () => { removeEventListener('pointermove', flyt); removeEventListener('pointerup', slip); removeEventListener('pointercancel', slip); el.removeEventListener('wheel', hjul); };
-  }, [smal, !!spor]);
+  }, []);
   // Piletaster: det nærmeste kort i retningen. Enter vælger det, som på ethvert andet link.
   const taster = (e: KeyboardEvent) => {
     if (e.key === '+' || e.key === '-') { zoom(e.key === '+' ? 1.3 : 1 / 1.3); return; }
