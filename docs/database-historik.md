@@ -542,6 +542,35 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 146. 105 oplysninger om godser og embeder for Walstorp, Muggele og Revenfeld (7b L3) — data i prod (2027-01-02)
+
+Bogens oplysninger om ejendomme, embeder, hofembeder, rang og militær tjeneste for de tre slægter er nu forhold på personernes sider og ikke kun tekst i biografien (DAA 2018-20).
+Projektejeren godkendte arket 2026-12-26 og skrivningen 2027-01-02.
+
+- **Skrevet:** 109 forhold på 29 personer, 19 nye godser og 34 nye organisationer, hvert forhold bundet til bogens ord. Importen hedder `daa-2018-20-7b-l3` og er et tillæg.
+  103 andre forslag blev ikke skrevet; grunden er gemt for hvert.
+- **Kontrol i prod:** antallene passer med arket, ingen nye godser eller organisationer har samme navn som en, der fandtes, og hvem gæster og medlemmer kan se, er uændret.
+  Set som gæst på hjemmesiden: nye godser står på personens og på godsets egen side med ejer og periode.
+- **Øvet først** på en kopi af prod, også at fortryde alt og udgive det igen.
+- **Tid i prod:** 114 sekunder (prøvekørslen 109). Basen fylder 400 MB.
+- **Sikkerhedskopi før:** `daa-kopi-20270102T120246Z` (sha256 `cf9fad98e64beff030549709648d0b3879efa1690f69f14441889766f8f91268`).
+- **Mangler:** bogens ord og sidetal vises endnu ikke ved godser og embeder, og de nye godser har hverken art eller punkt på kortet.
+- **Vejen tilbage:** tillægget kan fortrydes i 14 dage, hvis ingen har rettet i dets forhold. Imens er de nye godser låst for omdøbning, flytning og sammenlægning
+  ([vejledning](runbooks/2027-01-02-tillaeg-l3-ddl.md), del 3 og 4). Det øvrige tillæg (§142) kan først udgives igen efter en fortrydelse, når dette er fortrudt.
+
+## 145. Et tillæg kan skrive godser og embeder (`tillaeg-l3`) — DDL i prod (2027-01-02)
+
+Et tillæg kan nu oprette godser og organisationer og sætte personer i forhold til dem (#883). Ingen oplysninger om personer blev ændret af kørslen.
+
+- **Lagt på 2027-01-02** efter projektejerens ja med `tools/tillaeg-l3-ddl/koer-blok.zsh` fra commit `3feb6632c` (PR #1045, merge-commit `55b767854`). Blokkens SHA-256 begynder med
+  `1380ec80cfcd`.
+- **Ændret:** tolv funktioner, regeltypen `structural_relation` med syv regler og trinnene `nyt_maal` og `forhold`. Ingen ny funktion for klienter.
+- **For redaktøren:** et gods, som en import har oprettet, kan ikke omdøbes, flyttes eller lægges sammen, før importens frist er udløbet (`ESTATE_IMPORT_AABEN`).
+- **Lås i prod:** 95 ms, i første forsøg.
+- **Kontrol:** generalprøve på en kopi, verify-enhed i prod grøn, ingen fund om blokken fra Supabases rådgiver.
+- **Sikkerhedskopi før:** `daa-kopi-20270102T105457Z` (sha256 `6d94978c0005c1fb661c1de67ed4eb2da61da47c127f6c8d5eab6ab51dd98259`); intet var gemt siden.
+- **Vejen tilbage:** reglerne er nu i brug af §146, så tilbagerulningen nægter, til det tillæg er fortrudt.
+
 ## 144. Portrætter fra DAA 1929 og DAA 1948 — data i prod (2027-01-02)
 
 **Grundlag:** PR #1041, `R/billeder-2018-20-load.R --manifest … --svar … --jeg-mener-det`, kørt af projektejeren fra main (`3204e18a3`) én gang pr. bog. Ingen DDL. Manifest, billeder og
