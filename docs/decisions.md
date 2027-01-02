@@ -2,12 +2,75 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: de læste ord til et gods eller et embede står i importens autorisation (#883, 7b L3, 2027-01-02)
+
+- **Hvad:** Trinnet `forhold` får ord, der står i bogens forslag, som steder i teksten. En rolle eller periode, der er læst i sammenhængen (»s.å.«), står ikke i forslaget og kan ikke
+  klippes. Den sendes derfor selv i payloaden. Det afviger fra designets »payloaden bærer aldrig ordene«.
+- **Prisen:** Ordene bliver i `private.reimport_authorization.authorized_elements`. Den dækkes kun for kilder, der er mærket sletbare. DAA 2018-20 er ikke mærket, så efter »Slet helt« af en
+  person står de læste ord tilbage dér, som resten af bogens tekst gør. Kun systemet kan læse tabellen, og trinnet skriver kun om døde.
+- **Grænsen:** Står værdien som hele ord i forslaget, afvises den (`TILLAEG_LAEST_STAAR_I_TEKSTEN`). Bindingen gemmer kun dens sum, og kvittering og hændelse rummer ingen ord.
+- **Samme forhold skrives ikke to gange.** Har personen i forvejen et forhold til målet med samme rolle og periode, stopper udgivelsen (`TILLAEG_FORHOLD_FINDES`), også når perioden er skrevet
+  anderledes (»1712-31« og »1712–1731«), og når redaktøren siden har rettet forholdet: bogens udsagn står stadig på det. Den hellere stopper end skriver dobbelt; et menneske afgør det.
+- **Navnet på et nyt gods eller en ny organisation** dækkes aldrig. Det er allerede klassificeret som noget, der bliver.
+- **Et nyt gods er låst for redaktøren, til fristen er udløbet.** `red_saet_estate`, `red_flyt_estate_relation` og `red_sammenlaeg_estate` afviser med `ESTATE_IMPORT_AABEN`, så en fortrydelse
+  ikke løber ind i hendes rettelser. Rolle og periode på et enkelt forhold kan hun rette med det samme.
+
+## BESLUTTET: den samlede plan: gør importerne færdige, gør klar til flere slægter, prøv metoden på én slægt mere, og vælg så retning (projektejeren, 2027-01-02)
+
+> Projektejeren bad 29/12 om en vurdering af, om projektet burde skrives om fra grunden, og 30/12 om én samlet plan, før der kodes mere. Claude og Codex vurderede
+> hver for sig, at systemet skal udvikles gradvist og ikke skrives om.
+
+- **Ambitionen** (ordlyd godkendt 2026-12-31): »Gå på opdagelse i Danmarks adelsslægter, og se, hvordan mennesker, steder og ting hænger sammen. Måske også med dig.«
+  »Er vi i familie?« er én indgang blandt flere. At oplysningerne kan følges tilbage til bøgerne, er forudsætningen og ikke overskriften.
+- **Målet for det næste arbejde:** bevis for, at metoden holder. En lille slægt mere fra DAA 1929 eller 1948 skal kunne komme ind uden ny kode. Valget mellem en
+  fremvisning for foreningen og flere slægter tages bagefter.
+- **Rækkefølgen** følger [roadmappets](evidensbaseret-genimport/roadmap.md) »Før en ny stamtavle begynder« og ændrer den ikke:
+  1. *Gør de tre importer færdige* (punkt 1). 7b's øvrige oplysninger (L2) og Reventlows præsenslister er i prod (`database-historik.md` §142 og §138). Tilbage står 7b's
+     godser og embeder (L3) og de samme tillæg for Bardenfleth og Ahlefeldt, for Ahlefeldt også de fødsler og dødsfald, importen holdt tilbage. Færdigt, når oplysninger,
+     godser og embeder fra alle tre bøger står på siderne med kilde, og mindst ét tillæg er prøvet fortrudt på en kopi af prod.
+  2. *Gør klar til flere slægter* (punkt 2 og 3): først den faste godkendelsesprøve, så genkendelsen på tværs af slægter. Færdigt, når prøven fanger fejl, der er lagt ind
+     med vilje, og web, app og database giver samme svar på, hvem der er samme person.
+  3. *Gentagelsesprøven* (punkt 4) med en lille slægt, så den måler metoden og ikke størrelsen. Fire tal skrives ned: projektejerens timer, antal afgørelser, antal
+     kørsler og antal fejl, den faste prøve fangede. Projektejeren valgte 2027-01-02 **Wonsfleth fra DAA 1929** (stamtavlen begynder på trykt side 285): lille, samme
+     bog som Ahlefeldt, og navnet nævnes i Ahlefeldts poster, så genkendelsen på tværs af slægter også prøves. Falkenskiold (DAA 1929, s. 241) er reserve, hvis
+     opstillingen afviger. Siderne er ikke læst; de skal først på allowlisten i `ocr_forbered.py`, og importen kræver sit eget ja.
+  4. *Vælg retning* ud fra tallene: flere slægter, en fremvisning for foreningen, genstande og artikler, eller stop. Først her afgøres, om importens styring skal skrives ny.
+- **Ved siden af** løber Redaktionen (designet 2026-12-23) og web, stamtræ, kort og hastighed. Projektejeren vil se det nye kort og stamtræ i prod snarest; de venter ikke
+  på trinnene, og fejl i dem rettes med det samme.
+- **Søgning i biografierne** (#132, ja til retningen 2027-01-02): den kommer efter de databaseændringer, der står i kø; man finder kun tekster, man i forvejen må læse, så
+  nulevende er beskyttet som i dag; og ved lanceringen kræver den login. Intet bygges nu.
+- **Tre regler for arbejdet:** databaseændringer kommer i prod én ad gangen i fast rækkefølge; et trin er først færdigt, når det gamle, det afløser, er fjernet eller har
+  en slutdato; og importprogrammet skrives ikke nyt før trin 4.
+- **Stikprøven af Ahlefeldt og Bardenfleth** (2026-12-31) er taget, mens Ahlefeldt endnu kunne fortrydes samlet: 110 poster fra Ahlefeldt blev læst blindt fra
+  sidebillederne og holdt op mod en kopi af prod, og Bardenfleths forbindelser blev gennemgået. Ingen forkerte forbindelser; 22 børn i 10 søskendeflokke i Ahlefeldt
+  mangler deres mor, fordi importen kun bruger underoverskrifter. Projektejeren beholder importen. Facit ligger i det private kilderepo og er første del af den faste
+  godkendelsesprøve; hullet skal lukkes, før næste bog af samme form.
+- **Døre, der holdes åbne** (projektejeren 2026-12-30): projektet skal senere kunne handle om genstande (malerier, kunstgenstande, gravsten), bøger og artikler og om
+  medlemmers egne bidrag. Intet bygges til det nu. Derfor: menuen og nye opslag må ikke kun kunne begynde ved en person eller en slægt; hvert gods bliver sin egen post;
+  og når synlighedsreglerne samles, bygges de som ét svar på »må denne læser se denne post?«, så en kreds kan føjes til.
+- **Samme person** (projektejeren 2027-01-02): hver bogs post bliver stående, og posterne kobles; de lægges ikke sammen for altid, for en forkert sammenlægning er svær
+  at skille ad, og den enkelte bogs post skal kunne rettes. Reglen for, hvem der hører sammen, skrives ét sted, som web, app og database alle følger. Det bygges i trin 2.
+- **Ikke afgjort med planen:** genstande som ny slags post, og en betalt Supabase-plan, som tages op igen efter gentagelsesprøven (projektejeren: »måske efter
+  prøven«). Gratis adgang er afgjort 2026-12-23 (forside og smagsprøve; åbent er kun, hvem der er med, og hvordan foreningens medlemmer får adgang). Hver
+  databaseændring og hver import kræver fortsat projektejerens ja. Eksport til GEDCOM er nedprioriteret (2026-12-30).
+- *Fravalgt:* en omskrivning fra grunden. Datamodellen, Supabase, slægtskabsberegningen, bøgernes læseregler og testene bevares. De svage steder (importens styring,
+  afgørelsen af samme person i både database og apps, og appenes direkte læsning af tabeller) tages ét ad gangen.
+- **Adgangskravene i roadmappet:** posten er en rækkefølge og ikke en plan for implementering. Hvert trin får sin egen plan med færdigbevis og review-budget, før det bygges.
+
+## Slægternes fil på Vercel venter, og redaktøren får også udsnittet (2027-01-02, #622)
+
+- **Filen bygges ikke nu.** Projektejeren er foreløbig den eneste bruger, og en gemt kopi hjælper mest, når mange gæster deler den. Designet
+  (`docs/superpowers/specs/2027-01-02-slaegtens-fil-vercel-622-design.md`) tages op, når siden får rigtige gæster.
+- **Redaktøren henter også kun slægten** på slægtens side og kort. Før var hun undtaget, så den, der brugte siden, mærkede ingen forskel.
+  Resten hentes bagefter i baggrunden, fordi hendes personsider bruger hele registret.
+
 ## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
 
 - **Ønsket (projektejeren 2/1):** portrætterne i DAA 1929 (25) og DAA 1948 (6) skæres ud uden billedtekst og kobles til de rigtige personer.
 - **Samme regler som for 2018-20 (2026-11-24):** synlige med status »ukendt« rettighed, skjult når ikke alle afbildede er koblet, og skjult for gæster, når personen ikke er
   offentlig. Alle findes igen på `original_filnavn LIKE 'daa-1929-s%'` og `'daa-1948-s%'`.
 - **Koblingen sker på bogens postnøgle,** og ægtefæller uden egen post findes gennem den, de er gift med, og deres årstal i stamtavlen. Passer årene ikke, spørger programmet.
+  Basen har intet dødsår på de indgiftede fra de to importer, så alle 13 blev koblet på navn i en svarfil (`database-historik.md` §144).
 - **Kun plancher på allowlisten.** Plancherne har intet sidetal, så kreditlinjen siger »planche ved s. N«. De 6 våbentavler er ikke med.
 - **Samme indlæsningsprogram** (`R/billeder-2018-20-load.R`) læser nu også andre udgavers manifest. Billeder, liste og manifest ligger kun i det private kilderepo.
 

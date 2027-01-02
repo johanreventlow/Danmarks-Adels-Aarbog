@@ -64,6 +64,7 @@ INSERT INTO laeser VALUES
   ('private.reimport_case_reversal_plan','afvist',0,'narrativsagernes skriver er slået fra'),
   ('private.reimport_case_source_record_state','kald',0,''),
   ('private.relation_batch_results','kald',0,''),
+  ('private.relation_binding_ok','andet',0,'krogen i assertion_binding_current, som prøves; fixturen har ingen binding til et gods eller et embede, så svaret ville altid være nej. Reglen selv, også på dækket tekst, prøves i test-tillaeg-l3.sql'),
   ('private.relation_binding_state','kald',0,''),
   ('private.relation_child_rule','kald',0,''),
   ('private.relation_child_sheet_input','kald',0,''),
@@ -85,6 +86,10 @@ INSERT INTO laeser VALUES
   ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_faktum','andet',0,'skriver hele forslagets værdi gennem et autoriseret trin med låsebevis. Den rigtige skriver køres i bogtekst.sql og prøves ved sletning'),
   ('private.tillaeg_trin_vielse','andet',0,'klipper datoen fra et låst forslag og afviser dækkede ord; gruppen vielse prøver skriveren'),
+  ('private.tillaeg_nye_maal','andet',0,'læser kun listen nye_maal i arkets autoriserede payload, altså summer. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
+  ('private.tillaeg_trin_nyt_maal','andet',0,'payloaden er navnet på et gods eller en organisation, som bliver; rører intet forslag. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
+  ('private.tillaeg_forhold_felt','andet',0,'klipper et udsnit af den tekst, den får, og slår intet op. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
+  ('private.tillaeg_trin_forhold','andet',0,'klipper rolle, periode og citat fra et låst forslag og afviser dækkede ord. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
   ('private.tillaeg_trin_person','andet',0,'læser alene det godkendte person-id fra payloaden; identiteten gemmer id''er og regel. Nøgle og fejldetaljer prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_godkendelse','andet',0,'prøver arkets lukkede payload og opslagsnøgler. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
@@ -180,7 +185,7 @@ INSERT INTO laeser VALUES
   ('public.red_slet_person_helt','slet',0,''),
   ('public.red_source_persona_detail','kald',0,''),
   ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst'),
-  ('public.red_tillaeg_afslut','andet',0,'afslutning af et tillægs udgivelse; kræver udgivelsens eget bevis. Svaret har kun antal, id''er og feltnavne. Prøves i test-tillaeg-kerne.sql'),
+  ('public.red_tillaeg_afslut','andet',0,'afslutning af et tillægs udgivelse; kræver udgivelsens eget bevis. Holder et citat op mod forslagets tekst; svaret har kun antal, id''er og feltnavne. Prøves i test-tillaeg-kerne.sql'),
   ('public.red_tillaeg_laas','andet',0,'låser rækkerne for et tillæg og læser kun fortolkningernes id''er og prædikater; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_ligner','andet',0,'søger dubletter for de nye i et tillæg, før kortene skrives, og læser deres egne forslag om navn og fødsel; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql');
 

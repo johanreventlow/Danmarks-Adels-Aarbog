@@ -3,35 +3,45 @@ import { KORT_LAG, type KortLag } from '@daa/core';
 import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { KortFiltre } from '../../data/kortFiltre';
+import type { Slaegt } from '../../data/slaegter';
 import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 
 // Pillen er synligt lavere end trykfladen; hitSlop giver de manglende punkter over og under.
 const LODRET_SLOP = Math.ceil((NavigationSize.pressTarget - NavigationSize.mapChip) / 2);
 const SLOP = { top: LODRET_SLOP, bottom: LODRET_SLOP };
 import { BtnLabel } from '../Typography';
+import { KortSlaegtArk } from './KortSlaegtArk';
 import { LagArk } from './LagArk';
 import { LinjeArk, linjeNavn } from './LinjeArk';
 import { PeriodeArk } from './PeriodeArk';
 
 type Props = {
   filtre: KortFiltre;
-  linjer: LinjeEntry[];
+  linjer: LinjeEntry[] | null; // null: ingen linjepille, fordi der ikke er valgt netop én slægt
+  slaegter?: readonly Slaegt[]; // at vælge imellem; udeladt på en slægts eget kort
+  aner?: { navn: string; valgt: boolean; onVaelg(): void }; // læserens aner som genvej i valget af slægter
   spaend: AarSpaend[];
   antalUdenAar(periode: Periode): number;
   lagtal: Record<KortLag, number>;
   onFiltre(f: KortFiltre): void;
 };
 
-export function KortPiller({ filtre, linjer, spaend, antalUdenAar, lagtal, onFiltre }: Props) {
+export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalUdenAar, lagtal, onFiltre }: Props) {
   const [arkSynligt, saetArkSynligt] = useState(false);
   const [periodeArk, saetPeriodeArk] = useState(false);
   const { periode, visUdenAar } = filtre;
   const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Periode ▾';
-  const valgbareLinjer = useMemo(() => synligeLinjer(linjer), [linjer]);
+  const valgbareLinjer = useMemo(() => synligeLinjer(linjer ?? []), [linjer]);
   const valgtLinje = valgbareLinjer.find(({ linje }) => linje === filtre.linje);
   const [lagArk, saetLagArk] = useState(false);
   const lagTilbage = filtre.lag.length < KORT_LAG.length;
   const lagTekst = lagTilbage ? `Lag · ${filtre.lag.length} af ${KORT_LAG.length}` : 'Lag';
+  const [slaegtArk, saetSlaegtArk] = useState(false);
+  const valgteNavne = slaegter.filter(({ slug }) => filtre.slaegter.includes(slug)).map(({ navn }) => navn);
+  const slaegtTekst = aner?.valgt ? `${aner.navn} ▾` : valgteNavne.length === 0 ? 'Alle slægter ▾'
+    : valgteNavne.length === 1 ? valgteNavne[0] : `${valgteNavne[0]} + ${valgteNavne.length - 1}`;
+  // En linje hører til én slægt, så den falder væk, når slægterne skifter.
+  const vaelgSlaegter = (slugs: string[]) => onFiltre({ ...filtre, slaegter: slugs, linje: null });
   const linjeTekst = valgtLinje ? linjeNavn(valgtLinje) : 'Linje ▾';
 
   return (
@@ -42,7 +52,23 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, lagtal, onFil
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.piller}
       >
-        <View style={[styles.pille, valgtLinje && styles.valgt]}>
+        {(slaegter.length > 1 || aner) && (
+          <View style={[styles.pille, valgteNavne.length > 0 && styles.valgt]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={valgteNavne.length > 0 ? `Slægter: ${valgteNavne.join(', ')}` : slaegtTekst}
+              accessibilityState={{ selected: valgteNavne.length > 0, expanded: slaegtArk }}
+              hitSlop={SLOP} style={[styles.tryk, styles.etiket]}
+              onPress={() => { Keyboard.dismiss(); saetSlaegtArk(true); }}>
+              <BtnLabel color={valgteNavne.length > 0 ? Colors.inkOnInverse : Colors.ink}>{slaegtTekst}</BtnLabel>
+            </Pressable>
+            {valgteNavne.length > 0 && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Vis alle slægter"
+                hitSlop={SLOP} style={[styles.tryk, styles.fjern]} onPress={() => vaelgSlaegter([])}>
+                <BtnLabel color={Colors.inkOnInverse}>×</BtnLabel>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {linjer && <View style={[styles.pille, valgtLinje && styles.valgt]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={linjeTekst}
@@ -67,7 +93,7 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, lagtal, onFil
               <BtnLabel color={Colors.inkOnInverse}>×</BtnLabel>
             </Pressable>
           )}
-        </View>
+        </View>}
         <View style={[styles.pille, periode && styles.valgt]}>
           <Pressable accessibilityRole="button" accessibilityLabel={periode ? `Periode ${periodeTekst}` : periodeTekst}
             accessibilityState={{ selected: !!periode, expanded: periodeArk }}
@@ -90,6 +116,9 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, lagtal, onFil
           <BtnLabel color={lagTilbage ? Colors.inkOnInverse : Colors.ink}>{lagTekst}</BtnLabel>
         </Pressable>
       </ScrollView>
+      {slaegtArk && (
+        <KortSlaegtArk slaegter={slaegter} valgte={filtre.slaegter} aner={aner} onValgte={vaelgSlaegter} onLuk={() => saetSlaegtArk(false)} />
+      )}
       {periodeArk && (
         <PeriodeArk spaend={spaend} periode={periode} visUdenAar={visUdenAar} antalUdenAar={antalUdenAar}
           onLuk={() => saetPeriodeArk(false)}

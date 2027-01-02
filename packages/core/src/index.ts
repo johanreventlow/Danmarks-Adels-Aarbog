@@ -40,6 +40,9 @@ export * from './aarSpaend';
 export * from './geoSelectors';
 export * from './kortSteder';
 export * from './udsnit';
+export * from './landsdele';
+export * from './kortvalg';
+export * from './kortHistorie';
 export * from './buildModel';
 export * from './tree';
 export * from './slaegtledVisning';
@@ -133,6 +136,8 @@ export * from './ingenPostI';
 export * from './modelTraversering';
 export * from './konfTekst';
 export * from './fokusTrae';
+export * from './stortTrae';
+export * from './stortTraeTekst';
 export * from './udgaveUenig';
 export * from './faktaVisning';
 // Slægtskab som kontekst over navnet og »Er vi i familie?«-teksterne — flyttet fra web/src/data (mobil-paritet, batch 7).

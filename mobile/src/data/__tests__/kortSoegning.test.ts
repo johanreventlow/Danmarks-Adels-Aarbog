@@ -39,7 +39,7 @@ const aux = {
 };
 
 test.each(['', ' \t '])('tom eller blank søgetekst %p giver ingen resultater', (q) => {
-  expect(kortSoeg(q, model, geo, godser, steder, null)).toEqual({ personer: [], godser: [], steder: [] });
+  expect(kortSoeg(q, model, geo, godser, steder, null)).toEqual({ slaegter: [], personer: [], godser: [], steder: [] });
 });
 
 test('finder personer efter navn og afgrænser dem med linjefiltret', () => {

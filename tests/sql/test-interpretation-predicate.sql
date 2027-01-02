@@ -22,11 +22,12 @@ BEGIN
   -- ikke skrive, så de står ikke i viewet.
   SELECT count(*) INTO v_n FROM private.interpretation_predicate_promotable; IF v_n<>7 THEN RAISE EXCEPTION 'PREDICATE_PROMOTABLE_VIEW: %', v_n; END IF;
   IF EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable WHERE interpretation_kind<>'property') THEN RAISE EXCEPTION 'PREDICATE_PROMOTABLE_KIND'; END IF;
-  -- Reglens value_kind = prædikatets; undtagelserne er en hændelse på en familie, der måles på sin dato, og en datoegenskab, hvis ord gemmes
-  -- som tekst (#883).
+  -- Reglens value_kind = prædikatets; undtagelserne er en hændelse på en familie, der måles på sin dato, en datoegenskab, hvis ord gemmes
+  -- som tekst, og et udsagn om et gods eller et embede, der hedder efter sit mål (#883).
   IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r JOIN private.interpretation_predicate p ON p.predicate=r.predicate WHERE r.value_kind<>p.value_kind
               AND NOT (r.rule_mode='family_event' AND r.value_kind='date_span' AND p.value_kind='event')
-              AND NOT (r.rule_mode='text_assertion' AND r.value_kind='tekst_dato' AND p.value_kind='date_raw')) THEN RAISE EXCEPTION 'PREDICATE_VALUE_KIND_DRIFT'; END IF;
+              AND NOT (r.rule_mode='text_assertion' AND r.value_kind='tekst_dato' AND p.value_kind='date_raw')
+              AND NOT (r.rule_mode='structural_relation' AND r.value_kind IN ('forhold_gods','forhold_embede') AND p.value_kind IN ('text','event'))) THEN RAISE EXCEPTION 'PREDICATE_VALUE_KIND_DRIFT'; END IF;
   IF EXISTS (SELECT 1 FROM private.interpretation_predicate WHERE category IS NOT NULL AND NOT EXISTS (SELECT 1 FROM private.vocab v WHERE v.scheme='interpretation_category' AND v.code=category)) THEN RAISE EXCEPTION 'PREDICATE_CATEGORY_UNSEEDED'; END IF;
   RAISE NOTICE 't1 table and seed OK';
 END $t1_table_and_seed$;
@@ -58,17 +59,17 @@ BEGIN
   -- Regel for et prædikat med objekt-værdiform afvises (value_kind-binding), også som ny version af vielsens egen regel (#883).
   PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('event-marriage-v1','event.marriage','property','assertion','navn','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');
   -- Regel med forkert value_kind for et text-prædikat afvises.
-  INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('office-test','person.office');
-  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('office-test','person.office','property','assertion','titel','date_raw',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');
+  INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('residence-test','person.residence');
+  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('residence-test','person.residence','property','assertion','titel','date_raw',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');
   -- R3': en almindelig regel må ikke pege på et fixture-prædikat.
   INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('scope-test','verify.name');
   PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('scope-test','verify.name','property','assertion','navn','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID');
   -- ... og en verify-regel må ikke pege på et rigtigt prædikat.
   -- rule_line.predicate er UNIQUE, så proben bruger et andet rigtigt prædikat.
-  INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('verify-scope-test','person.rank');
-  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('verify-scope-test','person.rank','property','assertion','titel','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID');
+  INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('verify-scope-test','person.publication');
+  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('verify-scope-test','person.publication','property','assertion','titel','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID');
   -- Korrekt value_kind går igennem.
-  PERFORM private.add_interpretation_promotion_rule_version('office-test','person.office','property','assertion','titel','text',true,false,true,'active');
+  PERFORM private.add_interpretation_promotion_rule_version('residence-test','person.residence','property','assertion','titel','text',true,false,true,'active');
   RAISE NOTICE 't2 fks and binding OK';
 END $t2_fks_and_binding$;
 ROLLBACK;

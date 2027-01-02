@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 import { Body, BtnLabel, Serif } from '../Typography';
+import { Tidslinje } from './Tidslinje';
 
 type Props = {
   spaend: AarSpaend[];
@@ -56,6 +57,7 @@ export function PeriodeArk({ spaend, periode, visUdenAar, antalUdenAar, onVaelg,
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.liste}>
             {valgt ? (
               <>
+                <Tidslinje spaend={spaend} periode={valgt} onVaelg={(p) => { saetUdkast(p); saetAaben(null); }} />
                 <View style={styles.valg}>
                   <Valg tekst={`Fra ${valgt.fra}`} udvidet={aaben === 'fra'} onTryk={() => saetAaben(aaben === 'fra' ? null : 'fra')} />
                   <Valg tekst={`Til ${valgt.til}`} udvidet={aaben === 'til'} onTryk={() => saetAaben(aaben === 'til' ? null : 'til')} />

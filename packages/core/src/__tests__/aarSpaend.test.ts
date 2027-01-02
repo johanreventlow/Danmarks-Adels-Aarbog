@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  begivenhedsSpaend, datoRaekkerTilGeoDatoer, ejerskabsSpaend,
+  aartierFordeling, begivenhedsSpaend, datoRaekkerTilGeoDatoer, ejerskabsSpaend, flytPeriode,
   type AppPerson, type GeoDato, type GeoEjerskab,
 } from '../index';
 
@@ -156,4 +156,17 @@ test('kun kendte fakta med en valgt påstand får en dato', () => {
     ],
     [{ id: '10', ...dato }, { id: 11, ...dato }],
   )).toEqual({ 1: { ...dato, omstridt: true }, 2: { ...dato, omstridt: false } });
+});
+
+test('aartierFordeling: tæller hvert årti, et spænd rører, og holder tomme årtier med', () => {
+  expect(aartierFordeling([{ fra: 1699, til: 1701 }, { fra: null, til: 1725 }, { fra: null, til: null }]))
+    .toEqual([[1690, 1], [1700, 1], [1710, 0], [1720, 1]]);
+  expect(aartierFordeling([])).toEqual([]);
+});
+
+test('flytPeriode: håndtagene står mindst ét årti fra hinanden og kan ikke krydse', () => {
+  expect(flytPeriode({ fra: 1700, til: 1799 }, 'fra', 1750)).toEqual({ fra: 1750, til: 1799 });
+  expect(flytPeriode({ fra: 1700, til: 1799 }, 'fra', 1850)).toEqual({ fra: 1790, til: 1799 });
+  expect(flytPeriode({ fra: 1700, til: 1799 }, 'til', 1750)).toEqual({ fra: 1700, til: 1749 });
+  expect(flytPeriode({ fra: 1700, til: 1799 }, 'til', 1600)).toEqual({ fra: 1700, til: 1709 });
 });

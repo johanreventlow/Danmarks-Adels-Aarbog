@@ -1,9 +1,61 @@
 # Changelog
 
+## 2027-01-02 — Personens side i Redaktionen siger, hvilken årbog den er fra (#552)
+
+Øverst står, hvilken årbog posten er fra. Har personen poster i andre årbøger, er der link til dem, og under »Familie« vises de forhold og børn, der kun står dér. Ægtefæller og børn, der er
+koblet som samme person, vises ikke to gange. Gælder kun poster, der er koblet som samme person. Kun web, ingen databaseændring.
+
+## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
+
+Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
+personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
+registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+
+## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
+
+31 portrætter fra årbøgerne er lagt ind og koblet til personerne: 25 fra DAA 1929 og 6 fra DAA 1948. 13 af dem viser indgiftede hustruer. Billedteksten er skåret fra og bruges som titel.
+Billeder kan nu indlæses fra andre udgaver end 2018-20 (#1041). Tal og fremgangsmåde: `docs/database-historik.md` §144.
+
+## 2027-01-02 — Det fælles kort på web
+
+`/kort` viser nu alle slægter på ét kort; før førte adressen til Reventlows eget kort. Det begynder som i appen med ét tal pr. landsdel, så godserne og tættest på alle steder. Under »Alle slægter«
+søger man efter et sted, en slægt eller en person og vælger op til fire slægter, en persons egne steder, anerne eller anerne med familier. Våben ved stederne, tidslinjen (også på slægtens eget kort),
+»Din forbindelse til …«, mødesteder og godsets ejere gennem tiden er de samme som på mobilen, og »‹ Tilbage« genskaber valg og udsnit. Kortet åbnes fra slægtens kort med »Se alle slægter på kortet«;
+menupunktet følger med den nye menu (A2). Appens gamle `/kort` åbner også det fælles kort. Valgene står endnu ikke i adressen. Trin B2 i
+`docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
+## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
+
+Kortet kan vise en persons egne steder, anernes eller anernes med familier, og »Dine aner« er en genvej. Har man valgt slægter eller aner, står våbnene (op til fire) ved stederne; en slægt uden billede
+får sit begyndelsesbogstav. Et steds panel begynder med »Din forbindelse til …« led for led, hvor formodede led siges med ord, og fortæller, hvad det vil sige, at slægterne mødes der. Et gods viser
+ejerslægterne gennem tiden på en bjælke; huller står som »Ingen ejer oplyst«. Perioden vælges på en tidslinje, og knapperne til århundrede og årstal er der stadig. »Tilbage til det forrige på kortet«
+genskaber valg og udsnit. Reglerne bor i `@daa/core` (`kortHistorie.ts`), så webkortet kan bruge de samme. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`.
+Ingen databaseændring.
+
+## 2027-01-02 — Stamtræet på web er ét stort træ
+
+Fokus-visningen på web er afløst af ét stort træ, man flytter, zoomer og folder ud. **Familie** viser de nærmeste, **Slægt** to til seks led op, og de tidligere kolonner hedder nu **Aarbogen**.
+Ægtefæller har egne kort, og hvert barn hænger ved sine egne forældre, uanset hvem der står i midten. Når træet bliver for bredt til at læse, samles de ældste led i grene, der åbnes én ad gangen.
+»I familie?« tegner vejen i træet og siger slægtskabet på almindeligt dansk. Man kan følge fædrene eller mødrene linje og se alle veje til en ane, der står flere steder; formodede led siges med
+ord. Et tryk på et kort vælger personen, »Sæt i midten« bygger træet om, og »‹ Tilbage« genskaber det forrige udsnit. Våbnene står i farve. Trin A3 i
+`docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`; startsiden uden valgt person og stop ved indgiftede (#792) følger. Kun web, ingen databaseændring.
+
+## 2027-01-02 — Mobilens fælles kort: vælg slægter, og begynd roligt
+
+Kortet over alle slægter begynder nu med ét tal pr. landsdel. Tættere på kommer godserne i få store klynger, og helt tæt på alle steder. Kortet skriver, når det kun viser godser, og med ét tryk kommer
+resten frem. En valgt landsdel bliver stående i panelet, til man vælger hele Danmark. Man kan vælge op til fire slægter, også fra kortets søgefelt. Linjer vælges først, når netop én slægt er valgt.
+Et tal på kortet er nu altid antal steder, på web og mobil. En besiddelse uden ejer med slægt står ikke længere hos Reventlow, men kun under alle slægter og i søgningen; det gælder også
+web. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`; våben, mødesteder, godsets historie, tidslinje og »Din forbindelse til stedet« følger. Ingen databaseændring.
+
 ## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
 
 På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
 anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
+
+## 2027-01-02 — Slægtens side og kortet henter kun deres egen slægt (#622, web)
+
+Gæster og medlemmer henter ikke længere hele registret for at se én slægts side eller kort. Siden er typisk klar ca. 1 sekund hurtigere og henter godt 40 % mindre. Databasen afviser stadig kald lige så tit som før,
+når den er travl. Skiftet fra slægtens side til stamtræet er langsommere første gang, indtil stamtræet også er lavet om. Måletal i `docs/superpowers/plans/2027-01-01-flere-slaegter-hentning-622-trin2.md`. Ingen databaseændring.
 
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
@@ -11,11 +63,18 @@ Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slæg
 side åbner søgningen med slægten valgt, og de samme personer tæller med som på slægtens forside. Besiddelserne følger slægten. En person med et kort navn (»NN«) får en linje, der siger, hvem
 personen er gift med eller barn af. På web står valget i adressen (`/soeg?slaegt=ask,birk`). Trin A1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
 
+## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
+
+Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
+
 ## 2027-01-02 — Et våben kan sættes på en person og dennes efterslægt
 
 Under »Våben« i Redaktionen står nu »Våben for en person«. Man vælger personen, og om våbnet også gælder efterkommerne i mandslinjen eller kun personen. Forsidens personkort, personsiden
 og slægtens våbenside viser det på web og i appen; appen får det ved næste telefonbyg. Det kan fjernes og fortrydes. Kræver blokken `personvaaben` i databasen
 (`docs/runbooks/2027-01-02-personvaaben-ddl.md`).
+
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 

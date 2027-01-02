@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Kort spor 4: ét segl pr. sted med tal, klynger med sum, grå steder og hover/klik via stedets nøgle.
+// Kort spor 4: ét segl pr. sted, klynger med antal steder, grå steder og hover/klik via stedets nøgle.
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 // Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
@@ -92,8 +92,12 @@ async function monter(
   const { rerender } = render(traek(points, opts));
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
   await new Promise((r) => setTimeout(r, 0));
-  const udloes = (ev: string, layer: string, e?: unknown) =>
-    handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(e));
+  // MapLibre sætter selv lag og kilde på hvert ramt objekt.
+  const udloes = (ev: string, layer: string, e?: unknown) => {
+    const ramt = (e as { features?: object[] } | undefined)?.features;
+    const medLag = ramt ? { ...(e as object), features: ramt.map((f) => ({ layer: { id: layer }, source: 'kort-steder', ...f })) } : e;
+    handlers.filter((h) => h.ev === ev && (h.lag === layer || (Array.isArray(h.lag) && h.lag.includes(layer)))).forEach((h) => h.fn(medLag));
+  };
   const udloesKort = (ev: string, e?: unknown) => handlers.filter((h) => h.ev === ev && h.lag === null).forEach((h) => h.fn(e));
   const gengiv = (p: GeoPoint[], o: typeof opts) => rerender(traek(p, o));
   return { lag, kilder, data, setText, fjern, udloes, udloesKort, gengiv, fitBounds, onVaelgPerson, onVaelgGods, addImage };
@@ -102,11 +106,10 @@ async function monter(
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('GeoMap (kort spor 4)', () => {
-  it('kilder: kort-steder klynges med sum, kort-graa klynges ikke', async () => {
+  it('kilder: kort-steder klynges, kort-graa klynges ikke', async () => {
     const { kilder } = await monter([SIKKER]);
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec).toMatchObject({
       type: 'geojson', cluster: true, clusterRadius: 30, clusterMaxZoom: 11,
-      clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     expect(kilder.find((k) => k.id === 'kort-graa')?.spec).toMatchObject({ type: 'geojson', cluster: false });
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec.attribution).toBeUndefined();
@@ -182,19 +185,15 @@ describe('GeoMap (kort spor 4)', () => {
 
   it('klyngetal vises kun, når tal er slået til', async () => {
     const til = await monter([SIKKER]);
-    expect(til.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toEqual(['to-string', ['get', 'sum']]);
+    expect(til.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toEqual(['to-string', ['get', 'point_count']]);
     cleanup();
     const fra = await monter([SIKKER], { visTal: false });
     expect(fra.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toBe('');
   });
 
-  it('grå steder tegner tal efter samme regel som almindelige steder', async () => {
-    const { lag } = await monter([SIKKER]);
-    const steder = lag.find((l) => l.id === 'kort-steder');
-    const graa = lag.find((l) => l.id === 'kort-graa');
-    expect(graa?.layout?.['text-field']).toEqual(steder?.layout?.['text-field']);
-    expect(graa?.layout?.['text-offset']).toEqual(steder?.layout?.['text-offset']);
-    expect(graa?.paint).toEqual(steder?.paint);
+  it('et enkelt sted bærer aldrig tal: et tal på kortet er antal steder', async () => {
+    const { lag } = await monter([SIKKER, SIKKER_DOED]);
+    for (const id of ['kort-steder', 'kort-graa']) expect(lag.find((l) => l.id === id)?.layout?.['text-field']).toBeUndefined();
   });
 
   it('lagvalget filtrerer stederne', async () => {
@@ -302,7 +301,7 @@ describe('GeoMap (kort spor 4)', () => {
     gengiv([SIKKER], { visTal: false });
     expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
     gengiv([SIKKER], { visTal: true });
-    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'point_count']]);
   });
 
   it('boksen, der ruller, får en numerisk pixel-maxHeight og overflowY auto', async () => {
@@ -650,5 +649,34 @@ describe('GeoMap (kort spor 4)', () => {
       await monter([SKYGGE_LAANT], { periode: { fra: 1700, til: 1750 } });
       expect(screen.getByTestId('kort-forklaring').textContent).toBe('Hult punkt = omtrentlig placering');
     });
+  });
+});
+
+describe('det fælles kort', () => {
+  const landsdel = { id: 'fyn', navn: 'Fyn', lat: 55.3, lon: 10.4, antal: 2 };
+  const faelles = { faelles: true, overblik: { kunGodser: true, landsdele: [landsdel] }, vaaben: [{ slug: 'ask', navn: 'Ask', url: null }],
+    stedSlaegter: new Map([[stedsnoegle(SIKKER), ['ask']]]) };
+  const GODS: GeoPoint = { ...SIKKER, placeId: 'p9', kind: 'estate', personId: null, estateId: 'g1', lat: 55.2, lon: 10.5 };
+
+  it('tal pr. landsdel, kun godser på mellemafstand og slægtens plads på stedet; et tryk på tallet vælger landsdelen', async () => {
+    const onLandsdel = vi.fn();
+    const { data, udloes } = await monter([SIKKER, GODS], { ekstra: { ...faelles, onLandsdel } });
+    expect(data['kort-landsdele'].features.map((f) => f.properties)).toEqual([{ id: 'fyn', navn: 'Fyn', antal: 2 }]);
+    expect(data['kort-mellem'].features.map((f) => f.properties.noegle)).toEqual([stedsnoegle(GODS)]);
+    expect(data['kort-steder'].features.map((f) => f.properties.v0)).toEqual(expect.arrayContaining([true, undefined]));
+    act(() => udloes('click', 'kort-landsdele', { features: [{ properties: { id: 'fyn' }, geometry: { type: 'Point', coordinates: [10.4, 55.3] } }] }));
+    expect(onLandsdel).toHaveBeenCalledWith('fyn');
+  });
+
+  it('et sted, læseren har søgt frem, åbner sin boks med fortællingen øverst', async () => {
+    vi.spyOn(mapProto, 'cameraForBounds').mockReturnValue({ center: [10, 55], zoom: 12 });
+    const { gengiv } = await monter([GODS], { ekstra: { ...faelles, stedTop: () => <p>Fortælling</p> } });
+    gengiv([GODS], { ekstra: { ...faelles, stedTop: () => <p>Fortælling</p>, udsnit: { bbox: [10, 55, 11, 56], sted: stedsnoegle(GODS) } } });
+    expect(within(screen.getByRole('dialog')).getByText('Fortælling')).toBeTruthy();
+  });
+
+  it('andre kort får hverken landsdele eller våben', async () => {
+    const { lag } = await monter([SIKKER]);
+    expect(lag.filter((l) => /landsdel|mellem|vaaben/.test(l.id))).toEqual([]);
   });
 });

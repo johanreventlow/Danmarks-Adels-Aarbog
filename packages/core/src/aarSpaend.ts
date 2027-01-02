@@ -114,3 +114,23 @@ export function datoRaekkerTilGeoDatoer(
   }
   return Object.fromEntries(datoByFactId);
 }
+
+/** Hvor meget der er fra hvert årti: [1590, 3] er tre spænd, der rører 1590'erne. Årtier uden noget er med, så en tidslinje får dem som huller. */
+export function aartierFordeling(spaend: readonly Pick<AarSpaend, 'fra' | 'til'>[]): [aarti: number, antal: number][] {
+  const graenser = spaend.flatMap(({ fra, til }): [number, number][] => {
+    const a = fra ?? til, b = til ?? fra;
+    return a == null || b == null ? [] : [[Math.floor(a / 10) * 10, Math.floor(b / 10) * 10]];
+  });
+  if (!graenser.length) return [];
+  let foerst = Infinity, sidst = -Infinity;
+  for (const [a, b] of graenser) { foerst = Math.min(foerst, a); sidst = Math.max(sidst, b); }
+  const antal = new Array<number>(Math.max(0, (sidst - foerst) / 10 + 1)).fill(0);
+  for (const [a, b] of graenser) for (let n = a; n <= b; n += 10) antal[(n - foerst) / 10] += 1;
+  return antal.map((v, i) => [foerst + i * 10, v]);
+}
+
+/** Tidslinjens håndtag flyttet til begyndelsen af et årti. Der er altid mindst ét årti imellem dem, så de ikke kan krydse hinanden. */
+export function flytPeriode({ fra, til }: { fra: number; til: number }, ende: 'fra' | 'til', aarti: number): { fra: number; til: number } {
+  const gulv = (aar: number) => Math.floor(aar / 10) * 10;
+  return ende === 'fra' ? { fra: Math.min(aarti, gulv(til)), til } : { fra, til: Math.max(aarti - 1, gulv(fra) + 9) };
+}

@@ -75,7 +75,9 @@ class Proeve:
                                   "-d", BASE, "-f", str(S / "tillaeg_forslag.sql")], env=E, capture_output=True, text=True, check=True).stdout
         (self.mappe / f"forslag-{self.nr}.json").write_text(forslag)
         ud = self.mappe / f"pakke-{self.nr}"
-        r = subprocess.run([sys.executable, str(S / "build_import_manifest.py"), "--tillaeg", str(self.mappe / "ark.json"), "--forslag", str(self.mappe / f"forslag-{self.nr}.json"),
+        # Et ark med godser og embeder (7b L3) kræver sin sum.
+        ark_sum = ["--ark-sha256", hashlib.sha256((self.mappe / "ark.json").read_bytes()).hexdigest()] if self.ark.get("forhold") else []
+        r = subprocess.run([sys.executable, str(S / "build_import_manifest.py"), *ark_sum, "--tillaeg", str(self.mappe / "ark.json"), "--forslag", str(self.mappe / f"forslag-{self.nr}.json"),
                             "--ud-mappe", str(ud), *(["--fortryd"] if formaal == "fortryd" else []),
                             *(["--virkning", str(virkning)] if virkning else [])], capture_output=True, text=True)
         kraev(r.returncode == 0, f"build_import_manifest.py: {r.stdout}{r.stderr}")

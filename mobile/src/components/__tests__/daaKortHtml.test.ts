@@ -1,4 +1,5 @@
 import { kortStedEgenskaber, type KortLag } from '@daa/core';
+import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { KLYNGE_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../../theme/tokens';
 import type { KortSted } from '../../data/kort';
@@ -49,6 +50,8 @@ function koerHtml() {
   const billeder = new Set<string>();
   const placeringKilde = { setData: jest.fn() };
   const skyggeKilde = { setData: jest.fn() };
+  const landsdelsKilde = { setData: jest.fn() };
+  const mellemKilde = { setData: jest.fn(), getClusterExpansionZoom: jest.fn() };
   const map = {
     on: (evt: string, handler: Kald) => { (handlers[evt] ??= []).push(handler); },
     hasImage: jest.fn((id: string) => billeder.has(id)),
@@ -57,7 +60,8 @@ function koerHtml() {
     getLayer: jest.fn().mockReturnValue({}),
     addSource: jest.fn(),
     addLayer: jest.fn<void, [Lag]>(),
-    getSource: (id: string) => id === 'kort-steder' ? stederKilde : id === 'kort-graa' ? daempetKilde : id === 'kort-skygger' ? skyggeKilde : placeringKilde,
+    getSource: (id: string) => id === 'kort-steder' ? stederKilde : id === 'kort-graa' ? daempetKilde : id === 'kort-skygger' ? skyggeKilde
+      : id === 'kort-landsdele' ? landsdelsKilde : id === 'kort-mellem' ? mellemKilde : placeringKilde,
     isSourceLoaded: jest.fn().mockReturnValue(true),
     getBounds: () => ({ toArray: () => [[8, 54], [15, 58]] }),
     getCenter: jest.fn().mockReturnValue({ lng: 11, lat: 56 }),
@@ -69,6 +73,9 @@ function koerHtml() {
     queryRenderedFeatures: jest.fn().mockReturnValue([]),
     setPaintProperty: jest.fn(),
     setFilter: jest.fn(),
+    setLayerZoomRange: jest.fn(),
+    cameraForBounds: jest.fn().mockReturnValue({ center: [10.4, 55.3], zoom: 6 }),
+    setPadding: jest.fn(),
     fitBounds: jest.fn(),
     flyTo: jest.fn(),
     easeTo: jest.fn(),
@@ -94,7 +101,7 @@ function koerHtml() {
     for (const handler of handlers[evt] ?? []) (handler as (...a: object[]) => unknown)(...args);
   };
   return {
-    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde, skyggeKilde, forklaring, indlaest,
+    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde, skyggeKilde, landsdelsKilde, mellemKilde, forklaring, indlaest,
     load: () => kald('load'),
     manglerBillede: (id: string) => kald('styleimagemissing', { id }),
     flyt: (e: object = {}) => kald('moveend', e),
@@ -131,7 +138,6 @@ it('starter i Danmark med tomme steder og kvitterer først efter load', () => {
   h.load();
   expect(h.map.addSource).toHaveBeenCalledWith('kort-steder', expect.objectContaining({
     data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: KLYNGE_MAX_ZOOM,
-    clusterProperties: { sum: ['+', ['get', 'antal']] },
   }));
   expect(h.beskeder()[0]).toEqual({ t: 'klar' });
   expect(h.map.fitBounds).not.toHaveBeenCalled();
@@ -166,11 +172,11 @@ it('tegner segl, klynger, små tegn og navne som lag på web', () => {
   expect(lag['steder-daempede']).toBeUndefined();
   expect(lag['kort-steder'].layout?.['icon-image']).toEqual(['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']]);
   expect(lag['kort-klynger'].layout?.['icon-image']).toBe('segl-samlet-fuld');
-  expect(lag['kort-klynger'].layout?.['text-field']).toEqual(['to-string', ['get', 'sum']]);
+  expect(lag['kort-klynger'].layout?.['text-field']).toEqual(['to-string', ['get', 'point_count']]);
   expect(lag['kort-minitegn-foedsel'].layout?.['icon-offset']).toEqual([-26, -26]);
   expect(lag['kort-minitegn-foedsel']).toMatchObject({ source: 'kort-steder' });
-  expect(JSON.stringify(lag['kort-graa'].paint)).toContain(Colors.inkMuted);
-  expect(JSON.stringify(lag['kort-steder'].paint)).toContain(Colors.bordeaux);
+  // Et tal på kortet er antal steder, så et enkelt sted bærer aldrig tal.
+  for (const id of ['kort-steder', 'kort-graa']) expect(lag[id].layout?.['text-field']).toBeUndefined();
   expect(lag['kort-stednavn'].layout?.['text-offset']).toEqual(
     ['case', ['==', ['get', 'art'], 'samlet'], ['literal', [0, -2.6]], ['literal', [0, -1.6]]],
   );
@@ -231,7 +237,7 @@ it('viser forklaringen kun når beskeden siger det, og følger visTal i klyngern
   h.modtag(tilBesked([gods], 2));
   expect(h.forklaring.style.display).toBe('none');
 
-  expect(h.map.setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
+  expect(h.map.setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'point_count']]);
   h.modtag(tilBesked([gods], 3, { visTal: false }));
   expect(h.map.setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
 });
@@ -467,4 +473,69 @@ it('sætter skyggekilden og skifter forklaringsteksten efter skyggeForklaring', 
   h.modtag(tilBesked([gods], 2, { skyggeForklaring: false }));
   expect(h.skyggeKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
   expect(h.forklaring).toMatchObject({ textContent: KORT_FORKLARING });
+});
+
+describe('det rolige overblik over alle slægter', () => {
+  const landsdele = [{ id: 'fyn', navn: 'Fyn', lat: 55.28, lon: 10.4, antal: 2 }];
+  const altLag = ['kort-skygger', 'kort-graa', 'kort-klynger', 'kort-steder', 'kort-minitegn-gods'];
+
+  it('tal pr. landsdel, så kun godserne, og alle steder tæt på', () => {
+    const h = koerHtml();
+    h.load();
+    h.modtag(tilBesked([gods, sted], 1, { overblik: { kunGodser: true, landsdele } }));
+    expect(h.landsdelsKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [
+      { type: 'Feature', properties: { id: 'fyn', navn: 'Fyn', antal: 2 }, geometry: { type: 'Point', coordinates: [10.4, 55.28] } },
+    ] });
+    expect(h.mellemKilde.setData.mock.lastCall[0].features.map((f: Feature) => f.properties.noegle)).toEqual(['a']);
+    expect(h.stederKilde.setData.mock.lastCall[0].features).toHaveLength(2);
+    for (const lag of altLag) expect(h.map.setLayerZoomRange).toHaveBeenCalledWith(lag, 9, 24);
+  });
+
+  it('med alle slags er begge steder med på mellemafstand', () => {
+    const h = koerHtml();
+    h.load();
+    h.modtag(tilBesked([gods, sted], 1, { overblik: { kunGodser: false, landsdele } }));
+    expect(h.mellemKilde.setData.mock.lastCall[0].features).toHaveLength(2);
+  });
+
+  it('uden overblik vises alle steder på enhver afstand', () => {
+    const h = koerHtml();
+    h.load();
+    h.modtag(tilBesked([gods, sted], 1, { overblik: null }));
+    expect(h.landsdelsKilde.setData.mock.lastCall[0].features).toEqual([]);
+    expect(h.mellemKilde.setData.mock.lastCall[0].features).toEqual([]);
+    for (const lag of altLag) expect(h.map.setLayerZoomRange).toHaveBeenLastCalledWith(expect.any(String), 0, 24);
+  });
+
+  it('et tryk på et landsdelstal meldes til appen, og kortet flytter mindst så tæt på, at godserne vises', () => {
+    const h = koerHtml();
+    h.load();
+    h.map.queryRenderedFeatures.mockReturnValue([{
+      layer: { id: 'kort-landsdele' }, geometry: { type: 'Point', coordinates: [10.4, 55.28] }, properties: { id: 'fyn', antal: 2 },
+    }]);
+    h.tryk();
+    expect(h.beskeder()).toContainEqual({ t: 'landsdelTryk', id: 'fyn' });
+    h.modtag({ t: 'visUdsnit', bbox: [9.7, 55, 10.9, 55.6], bund: 100, minZoom: 6.6 });
+    expect(h.map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [10.4, 55.3], zoom: 6.6 }));
+    expect(h.map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('et tryk på en af de store klynger zoomer ind på den', async () => {
+    const h = koerHtml();
+    h.load();
+    h.mellemKilde.getClusterExpansionZoom.mockResolvedValue(8);
+    h.map.queryRenderedFeatures.mockReturnValue([{ ...klynge, layer: { id: 'kort-mellem-klynger' } }]);
+    await h.tryk();
+    expect(h.map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 8 }));
+    expect(h.stederKilde.getClusterExpansionZoom).not.toHaveBeenCalled();
+  });
+});
+
+it('alle lag er gyldige: et ugyldigt lag oprettes ikke, og så finder trykkene intet', () => {
+  const h = koerHtml();
+  h.load();
+  const layers = h.map.addLayer.mock.calls.map(([l]) => l);
+  const sources = Object.fromEntries(h.map.addSource.mock.calls.map(([id, kilde]: [string, object]) => [id, kilde]));
+  const fejl = validateStyleMin({ version: 8, glyphs: 'https://x.test/{fontstack}/{range}.pbf', sources, layers } as never);
+  expect(fejl.map(({ message }) => message)).toEqual([]);
 });

@@ -82,13 +82,14 @@ export function slaegtOgLinje(model: FamilieModel | null, id: string, linje: str
 
 /**
  * De slægter, en besiddelse hører til: ejernes egne, og for en ejer uden slægt (en ægtefælle) familiens. At ejeren står på en
- * anden slægts sider som nær familie, tæller ikke. Uden kobling til nogen slægt står den hos standardslægten.
+ * anden slægts sider som nær familie, tæller ikke. Uden kobling til nogen slægt hører den ikke under nogen og står kun, hvor alle slægter
+ * vises. Med én synlig slægt deles intet op.
  * `slaegtIder` er databasens svar; det bruges, når modellen kun er et udsnit og måske ikke har ejeren (#622).
  */
 export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null; slaegtIder?: readonly string[] }, model: FamilieModel, slaegter: readonly LaeserSlaegt[]): LaeserSlaegt[] {
+  if (slaegter.length <= 1) return [...slaegter];
   const ider = new Set(e.slaegtIder ?? (e.ejerIds ?? []).flatMap((id) => visesUnder(model, model.canonicalIdById?.[id] ?? id)));
-  const fundne = slaegter.filter((s) => s.id != null && ider.has(s.id));
-  return fundne.length ? fundne : slaegter.filter((s) => s.slug === STANDARDSLAEGT.slug);
+  return slaegter.filter((s) => s.id != null && ider.has(s.id));
 }
 
 /** Våben-id → de slægter, det er koblet til (selv, gennem en linje eller gennem en person, det er sat på). Tomt sæt: koblet, men slægten kendes ikke. */

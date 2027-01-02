@@ -90,6 +90,8 @@ import { laesRetMaal, tilbageSti } from './data/retAdresse';
 import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
+import { useAndrePoster } from './redaktion/andrePosterData';
+import { FamiliePaaAndrePoster, PostensAarbog } from './redaktion/AndrePoster';
 import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './redaktion/adresse';
 import { ForaeldreListe } from './redaktion/ForaeldreListe';
 import { useForaeldreMangler } from './redaktion/useForaeldreMangler';
@@ -1418,6 +1420,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [mediaTilknytPicker, recCache, lineages.length, hentListe, hentLinjer]);
 
   const curPerson = persons.find((p) => p.id === recordId) ?? null;
+  const { andre: andrePoster, proevIgen: hentAndrePosterIgen } = useAndrePoster(entity === 'person' && !visSamlet ? recordId : null, sammeSom, model);
   // Skifter det viste majorat art, forsvinder det af majoratlisten. Siden bliver stående til næste valg: de andre formularer på den
   // kan have ugemt tekst (#552).
   const vistMajoratRef = useRef<string | null>(null);
@@ -2748,6 +2751,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </div>
         </div>
 
+        <PostensAarbog id={p.id} model={model} andre={andrePoster === 'fejl' ? null : andrePoster} onAabn={(id) => openRecord('person', id)} samlet={role === 'redaktion'} />
+        {andrePoster === 'fejl' ? <HentFejlLinje style={{ marginTop: 8 }} onProevIgen={hentAndrePosterIgen}>Kunne ikke hente personens poster i andre årbøger.</HentFejlLinje>
+          : sammeSomHentning === 'fejl' && <HentFejlLinje style={{ marginTop: 8 }} onProevIgen={() => hentSammeSomIgen(p.id)}>Kunne ikke hente, om personen har poster i andre årbøger.</HentFejlLinje>}
+
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
         <PanelGraense navn="Forældre" noegle={p.id}>
         <ForaeldreUkendtControl key={`ukendt-${p.id}`} personId={p.id} skjult={skjultForLaesere(p.id)} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
@@ -3916,6 +3923,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   <span style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted }}>{sb.rolle}{sb.konfidens ? ` · ${sb.konfidens}` : ''}</span>
                 </div>
               ))}
+              <FamiliePaaAndrePoster familie={familie} model={model} andre={andrePoster === 'fejl' ? null : andrePoster} onAabn={(id) => openRecord('person', id)} />
               <button type="button" onClick={() => setPicker({ kind: 'partner' })} style={{ background: 'none', border: 0, padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginTop: 6 }}>+ Opret et nyt forhold</button>
             </>
           )}

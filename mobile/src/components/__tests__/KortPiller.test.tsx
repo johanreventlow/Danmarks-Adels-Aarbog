@@ -13,9 +13,9 @@ const linjer: LinjeEntry[] = [
 const standard = STANDARD_KORTFILTRE;
 const lagtal = { foedsel: 4, vielse: 2, doed: 3, begravelse: 1, gods: 5 };
 
-function visPiller(filtre: KortFiltre = standard) {
+function visPiller(filtre: KortFiltre = standard, slaegter?: { id: string; slug: string; navn: string }[], medLinjer = true) {
   const onFiltre = jest.fn();
-  render(<KortPiller filtre={filtre} linjer={linjer} spaend={[]} antalUdenAar={() => 0} lagtal={lagtal} onFiltre={onFiltre} />);
+  render(<KortPiller filtre={filtre} linjer={medLinjer ? linjer : null} slaegter={slaegter} spaend={[]} antalUdenAar={() => 0} lagtal={lagtal} onFiltre={onFiltre} />);
   return onFiltre;
 }
 
@@ -102,4 +102,32 @@ it('viser perioden og rydder den fra et selvstændigt trykmål', () => {
   expect(trykhoejde(fjern)).toBeGreaterThanOrEqual(44);
   fireEvent.press(fjern);
   expect(onFiltre).toHaveBeenCalledWith(standard);
+});
+
+const slaegter = ['Ask', 'Birk', 'Eg', 'Elm', 'Lind'].map((navn, i) => ({ id: String(i), slug: navn.toLowerCase(), navn }));
+
+it('»Alle slægter« står først, og linjer kan først vælges i netop én slægt', () => {
+  visPiller(standard, slaegter, false);
+  expect(screen.getAllByRole('button')[0]).toBe(screen.getByRole('button', { name: 'Alle slægter ▾' }));
+  expect(screen.queryByRole('button', { name: 'Linje ▾' })).toBeNull();
+});
+
+it('en slægt kan lægges til og fjernes, og linjen falder væk, når slægterne skifter', () => {
+  const onFiltre = visPiller({ ...standard, slaegter: ['ask'], linje: 'eng' }, slaegter);
+  fireEvent.press(screen.getByRole('button', { name: 'Slægter: Ask' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Birk' }));
+  expect(onFiltre).toHaveBeenLastCalledWith({ ...standard, slaegter: ['ask', 'birk'] });
+  fireEvent.press(screen.getAllByRole('button', { name: 'Ask', selected: true }).at(-1)!); // arkets række, ikke pillen
+  expect(onFiltre).toHaveBeenLastCalledWith(standard);
+  fireEvent.press(screen.getByRole('button', { name: 'Alle slægter' }));
+  expect(onFiltre).toHaveBeenLastCalledWith(standard);
+});
+
+it('højst fire slægter: den femte kan ikke vælges, og arket siger hvorfor', () => {
+  const onFiltre = visPiller({ ...standard, slaegter: ['ask', 'birk', 'eg', 'elm'] }, slaegter);
+  expect(screen.getByText('Ask + 3')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Slægter: Ask, Birk, Eg, Elm' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Lind', disabled: true }));
+  expect(onFiltre).not.toHaveBeenCalled();
+  expect(screen.getByText('Højst fire slægter ad gangen.')).toBeTruthy();
 });
