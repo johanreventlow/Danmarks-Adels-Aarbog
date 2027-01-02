@@ -34,8 +34,8 @@ const stedBesked = (s: KortSted) => ({ ...s.egenskaber, lat: s.lat, lon: s.lon }
 const placering = { lat: 55.6, lon: 10.7, noejagtighedM: 120 };
 const udsnit = { t: 'udsnit', bbox: [9, 54, 12, 57], center: [10.8, 55.3], zoom: 8, bruger: true };
 const basisProps = {
-  steder: [sted], valgt: sted.noegle, minPlacering: placering, bundPadding: 160,
-  onStedTryk: jest.fn(), onKlyngeTryk: jest.fn(), onUdsnitAendret: jest.fn(),
+  steder: [sted], valgt: sted.noegle, minPlacering: placering, bundPadding: 160, overblik: null,
+  onStedTryk: jest.fn(), onKlyngeTryk: jest.fn(), onLandsdelTryk: jest.fn(), onUdsnitAendret: jest.fn(),
 };
 const kort = () => screen.getByTestId('kort', { includeHiddenElements: true });
 const modtag = (data: object) => fireEvent(kort(), 'message', { nativeEvent: { data: JSON.stringify(data) } });
@@ -61,7 +61,7 @@ it('sender seneste tilstand og kun sidste ventende kamerakommando efter klar', (
   modtag({ t: 'klar' });
 
   expect(sendt()).toEqual([
-    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(sted)] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, overblik: null, steder: [stedBesked(sted)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: placering },
     { t: 'padding', bund: 160 },
@@ -86,8 +86,8 @@ it('erstatter hele listen med en nyere version uden at genindlæse HTML', () => 
   modtag({ t: 'klar' });
 
   expect(sendt().filter((b) => b.t === 'steder')).toEqual([
-    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(sted)] },
-    { t: 'steder', v: 2, visTal: true, forklaring: false, skygger: [], skyggeForklaring: false, steder: [] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, overblik: null, steder: [stedBesked(sted)] },
+    { t: 'steder', v: 2, visTal: true, forklaring: false, skygger: [], skyggeForklaring: false, overblik: null, steder: [] },
   ]);
   expect(sendt().at(-1)).toEqual({ t: 'valgt', noegle: null });
   expect(kort().props.source).toBe(kilde);
@@ -128,7 +128,7 @@ it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML o
 
   modtag({ t: 'klar' });
   expect(sendt()).toEqual([
-    { t: 'steder', v: 2, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(daempet)] },
+    { t: 'steder', v: 2, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, overblik: null, steder: [stedBesked(daempet)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: null },
     { t: 'padding', bund: 160 },
