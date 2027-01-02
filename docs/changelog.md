@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — Portrætter fra årbøgerne 1929 og 1948 er klar til indlæsning
+
+31 portrætter af personer i Ahlefeldt (25) og Bardenfleth (6) er skåret ud af plancherne og koblet til stamtavlens poster. `billeder_plancher.py` laver dem, og
+`R/billeder-2018-20-load.R --manifest <sti>` lægger dem i databasen. De er ikke lagt ind endnu.
+
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 
 De små våben ved navnene på forsidens personkort vises nu i samme sort-brune tone som portrætterne. Sort er mørkest, derefter rød, blå, guld og hvid, så figurerne kan skelnes. Det lille
