@@ -1,10 +1,8 @@
-// »Slægter« i sidehovedet (navigation model 2, tegningen »Navigation model 2 · Slægter-menuen«):
-// kun en vælger, der fører til slægtens forside. Find slægt, A–Å og senest besøgt. Panelet er en
+// »Skift slægt« i slægtsbjælken: en vælger, der fører til den samme side hos en anden slægt (decisions 2027-01-01). Find slægt, A–Å og senest besøgt. Panelet er en
 // disclosure med links (ikke role="menu"): knappen styrer aria-expanded, Esc lukker og sender
 // fokus tilbage til knappen, klik udenfor lukker. data-overlay gør, at Følgesvends Esc-lytter
 // ikke samtidig lukker personpanelet.
 //
-// »Hele registret« fører til hovedsiden (fase 4), hvor slægtsregistret står.
 // Bevidst udeladt (data findes ikke endnu): slægtsbeskrivelser (»uradel · 5 linjer«) og »slægter
 // med nyt« ved første besøg.
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -17,7 +15,7 @@ import { IkkeUdgivet } from './IkkeUdgivet';
 import { KortFejl } from './KortFejl';
 import { shadow } from '@daa/theme';
 
-export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVaelg, opener }: {
+export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVaelg, hrefFor = slaegtPath, opener }: {
   id: string;
   open: boolean;
   onClose: (returFokus: boolean) => void;
@@ -25,6 +23,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
   senest: string | null;
   aktiv: string | null; // slug for den slægt, man står i (aria-current)
   onVaelg: (slug: string) => void;
+  hrefFor?: (slug: string) => string; // samme adresse, som onVaelg går til
   opener: RefObject<HTMLElement | null>; // knappen der åbnede panelet (klik på den lukker ikke to gange)
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -57,7 +56,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
   if (!open) return null;
   const etiket = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase', color: T.goldInk } as const;
   const slaegtLink = (s: Slaegt, stor = false) => (
-    <Link href={slaegtPath(s.slug)} onNavigate={() => onVaelg(s.slug)} aria-current={s.slug === aktiv ? 'page' : undefined}
+    <Link href={hrefFor(s.slug)} onNavigate={() => onVaelg(s.slug)} aria-current={s.slug === aktiv ? 'page' : undefined}
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: stor ? '8px' : '9px 0', margin: stor ? '0 -8px' : 0, borderRadius: stor ? 11 : 0,
         borderBottom: stor ? 'none' : `1px solid ${T.line}`, textDecoration: 'none', color: T.ink, background: s.slug === aktiv && stor ? T.bordeauxTint : 'transparent' }}>
       <span style={{ fontFamily: T.serif, fontSize: stor ? 22 : 19, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}<Doedskors slug={s.slug} /></span>
@@ -71,7 +70,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: 28, fontWeight: 600, color: T.ink }}>Vælg en slægt</h2>
-            <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>Du kommer til slægtens forside. Derfra når du stamtræ, besiddelser og våben.</p>
+            <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>Du kommer til den samme side hos slægten.</p>
           </div>
           <div style={{ flex: '0 1 380px', minWidth: 0, display: 'flex' }}>
             <label htmlFor={`${id}-soeg`} style={{ position: 'absolute', left: -9999 }}>Find slægt</label>
@@ -108,7 +107,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
             {fejl && <KortFejl tekst="De øvrige slægter kunne ikke hentes." onProevIgen={proevIgen} />}
           </section>
         </div>
-        <Link href="/" onNavigate={() => onClose(false)} style={{ alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Hele registret →</Link>
+        <Link href="/slaegter" onNavigate={() => onClose(false)} style={{ alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Hele registret →</Link>
       </div>
     </div>
   );

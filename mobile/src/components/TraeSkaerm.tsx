@@ -180,7 +180,7 @@ export function TraeSkaerm({ trae, slug, fokus }:
     <Soegefelt navn={fokusperson?.name ?? null} onPress={() => setGaaTilAaben(true)} />
   );
   const header = trae === 'dit' ? (
-    <TabTopBar title="Dit stamtræ" titelRef={titelRef}>{fokusperson ? soegefelt : null}</TabTopBar>
+    <TabTopBar title="Stamtræ" titelRef={titelRef}>{fokusperson ? soegefelt : null}</TabTopBar>
   ) : (
     <TopBar title="Aarbogen">
       {fokusperson ? soegefelt : null}

@@ -89,7 +89,7 @@ export default function TabsLayout() {
           />
           <Tabs.Screen
             name="dit-stamtrae"
-            options={{ title: 'Dit stamtræ', tabBarIcon: TraeIcon }}
+            options={{ title: 'Stamtræ', tabBarIcon: TraeIcon }}
             listeners={({ navigation }) => ({
               tabPress: () => {
                 if (!navigation.isFocused()) return;

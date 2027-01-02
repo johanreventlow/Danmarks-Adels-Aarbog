@@ -576,16 +576,16 @@ describe('PersonSide', () => {
     expect(screen.queryByText(/Ingen embeder/)).toBeNull();
   });
 
-  it('handlinger: Vis i stamtræet og Find slægtskab er links; login-noten lover kun bogmærker', () => {
+  it('handlinger: Vis i stamtræet og Er vi i familie? er links; login-noten lover kun bogmærker', () => {
     const onFind = vi.fn();
     render(<PersonSide {...props({ onFindSlaegtskab: onFind })} />);
     expect(screen.getByRole('link', { name: 'Vis i stamtræet' }).getAttribute('href')).toBe('/slaegt/reventlow/stamtrae?fokus=392');
-    const find = screen.getByRole('link', { name: 'Find slægtskab' });
+    const find = screen.getByRole('link', { name: 'Er vi i familie?' });
     expect(find.getAttribute('href')).toBe('/slaegtskab?a=392');
     fireEvent.click(find);
     expect(onFind).toHaveBeenCalled();
     expect(screen.getByText(/for at gemme Conrad Reventlow under dine bogmærker/)).toBeTruthy();
-    expect(screen.queryByText(/i familie/)).toBeNull();
+    expect(screen.queryByText(/er i familie/)).toBeNull();
   });
 
   it('indlogget: bogmærket står i højre spalte', () => {
@@ -669,19 +669,19 @@ describe('PersonSide', () => {
       } finally { smal.v = false; }
     });
 
-    it('Vis i stamtræet står før Familie; Find slægtskab og Del findes én gang hver', () => {
+    it('Vis i stamtræet står før Familie; Er vi i familie? og Del findes én gang hver', () => {
       smal.v = true;
       try {
         render(<PersonSide {...props()} />);
         const stamtrae = screen.getByRole('link', { name: 'Vis i stamtræet' });
         expect(foer(stamtrae, screen.getByRole('heading', { name: 'Familie' }))).toBe(true);
-        expect(screen.getAllByRole('link', { name: 'Find slægtskab' })).toHaveLength(1);
+        expect(screen.getAllByRole('link', { name: 'Er vi i familie?' })).toHaveLength(1);
         expect(screen.getAllByRole('button', { name: 'Del' })).toHaveLength(1);
         expect(screen.queryByRole('button', { name: /Det er (mig|dig)/ })).toBeNull();
       } finally { smal.v = false; }
     });
 
-    it('indlogget: den primære handling først — bogmærket står efter Find slægtskab og Del (#356)', () => {
+    it('indlogget: den primære handling først — bogmærket står efter Er vi i familie? og Del (#356)', () => {
       smal.v = true;
       try {
         render(<PersonSide {...props({ loggetInd: true, onToggleBogmaerke: vi.fn() })} />);

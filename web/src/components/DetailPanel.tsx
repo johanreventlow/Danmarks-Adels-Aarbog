@@ -93,7 +93,7 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
           Åbn personsiden
         </Link>
         {/* Ikke »… med <fornavn>«: navnet kan begynde med en titel (»Lensgreve Cay Friedrich …«). */}
-        <Link href={slaegtskabPath(focusId)} onNavigate={onRelate} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none' }}>Find slægtskab</Link>
+        <Link href={slaegtskabPath(focusId)} onNavigate={onRelate} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none' }}>Er vi i familie?</Link>
       </div>
     </aside>
   );
