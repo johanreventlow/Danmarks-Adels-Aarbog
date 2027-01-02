@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
+
+31 portrætter fra årbøgerne er lagt ind og koblet til personerne: 25 fra DAA 1929 og 6 fra DAA 1948. 13 af dem viser indgiftede hustruer. Billedteksten er skåret fra og bruges som titel.
+Billeder kan nu indlæses fra andre udgaver end 2018-20 (#1041). Tal og fremgangsmåde: `docs/database-historik.md` §144.
+
 ## 2027-01-02 — Det fælles kort på web
 
 `/kort` viser nu alle slægter på ét kort; før førte adressen til Reventlows eget kort. Det begynder som i appen med ét tal pr. landsdel, så godserne og tættest på alle steder. Under »Alle slægter«
