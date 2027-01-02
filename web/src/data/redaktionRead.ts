@@ -24,7 +24,7 @@ export type { PersonNarrativ, HaendelsePost, TidslinjePost, StoryPost, PersonFam
 // --- Redaktions-person-liste (pagineret, inkl. levende/privat) ---
 
 export type RedPerson = {
-  id: string; navn: string; aar: string; born: number | null; levende: boolean; privat: boolean;
+  id: string; navn: string; aar: string; born: number | null; doed?: number | null; levende: boolean; privat: boolean;
   // Proveniens/gennemsigtighed (udledt-slægtsnavn-design §4.4): true når visning_efternavn er
   // afledt af linje-medlemskab. `navn` forbliver den RÅ visning_navn — redaktion collapser/
   // omskriver aldrig bogens påstand, kun et badge markerer at et efternavn er tilføjet ved visning.
@@ -43,6 +43,7 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
     navn: r.visning_navn ?? UDEN_NAVN,
     aar: fmtYears(r.visning_foedt, r.visning_doed),
     born: parseYear(r.visning_foedt), // DIREKTE fra fødselsfeltet — aldrig dødsår
+    doed: parseYear(r.visning_doed),
     levende: Boolean(r.levende),
     privat: Boolean(r.privat),
     efternavnAfledt: r.visning_efternavn != null,

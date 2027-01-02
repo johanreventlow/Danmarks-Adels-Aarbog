@@ -295,12 +295,19 @@ function deriveDateInfo(dateRaw: string): DateInfo {
   return info;
 }
 
+// »31. februar 1690« kan bogen godt skrive, men databasen afviser datoen som grænse.
+function findesIKalenderen(iso: string | null): boolean {
+  if (iso == null) return true;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
 // #564: de datogrænser, en redaktørs datotekst gemmes med (null = læseren forstår den ikke, så den gemmes uden
 // grænser — hellere ingen end et gæt, fx »s.å.«). Fælles for web og mobil, så de sender det samme, og for web's
 // »Forstået som …«. floruit-fakta får kvalifikatoren 'floruit' som ved importen (invariant 5).
 export function datoGraenserFor(raw: string, felt?: string | null): { min: string | null; max: string | null; qualifier: string | null } | null {
   const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return null;
+  if (!d.understood || !findesIKalenderen(d.min) || !findesIKalenderen(d.max)) return null;
   return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
 }
 

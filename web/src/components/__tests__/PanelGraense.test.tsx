@@ -107,7 +107,7 @@ describe('PanelGraense (#860 R39-11)', () => {
     expect(ramme.match(/render[A-Z]\w*\(/g) ?? []).toEqual([]);
     // Alt i rammens yderste lag er lagt i en grænse; bekræftelserne og UgemtDialog har den selv.
     const yderst = ramme.match(/^ {6}[{<][^/\s][^\n]*/gm) ?? [];
-    expect(yderst.filter((l) => !/^ {6}(<PanelGraense |<div |\{dryRun && \($|\{(bekraeft|fortryd)Dialog\}$|<UgemtDialog \/>$)/.test(l))).toEqual([]);
+    expect(yderst.filter((l) => !/^ {6}(<PanelGraense |<div |\{dryRun && \($|\{(bekraeft|aarstal|fortryd)Dialog\}$|<UgemtDialog \/>$)/.test(l))).toEqual([]);
     const afsnit = ['Forældre', 'Kerne-fakta', 'Hændelser', 'Minihistorier', 'Historien', 'Familie og relationer', 'Biografien', 'Materiale'];
     const editor = kode.slice(kode.indexOf('function renderPersonEditor('));
     expect(afsnit.filter((navn) => !editor.includes(`<PanelGraense navn="${navn}" noegle={p.id}`))).toEqual([]);

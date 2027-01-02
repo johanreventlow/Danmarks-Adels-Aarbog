@@ -54,7 +54,7 @@ export type SamletKontrakt = {
   /** `personId`: rækken, ændringen hører til, når emnet ikke er en person; kvitteringens »Se historik« går dertil. */
   gem: (c: Change, titel: string, valg?: { onKonflikt?: (tekst: string) => boolean; personId?: string }) => Promise<Gemt | undefined>;
   /** Fejl kastes til formularen. */
-  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<Gemt>;
+  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<Gemt | undefined>;
   forladSikkert: (videre: () => void) => void;
   fortryd: ReturnType<typeof useFortryd>['fortryd'];
 };
