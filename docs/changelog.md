@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
+
+Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
+
 ## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
 
 På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den

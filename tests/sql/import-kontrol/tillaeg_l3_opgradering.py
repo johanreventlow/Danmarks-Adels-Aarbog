@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -18,6 +19,7 @@ from tillaeg_l2_ende_til_ende import GRUNDLAG, IMPORT, K, KILDE, laes_json, mapp
 from tillaeg_program import BASE, E, PRAEFIKS, ROD, S, TMP, aftryk, forskel, fortryd, json_svar, kraev, psql
 
 DDL = ROD / "tools/tillaeg-l3-ddl"
+RUNBOOK = ROD / "docs/runbooks/2027-01-02-tillaeg-l3-ddl.md"
 LOG = ("public.change_set", "public.change_event")
 
 
@@ -74,6 +76,16 @@ def grunde(nr: str) -> dict:
     """Det, der står i vejen for at fortryde grundbogen: {art: antal}."""
     return json.loads(psql(f"SELECT set_config('request.jwt.claim.sub','{tp.AKTOER}',false);SELECT coalesce(jsonb_object_agg(art,n),'{{}}') FROM (SELECT coalesce(a->>'art',a->>'grund') AS art,"
                            f"count(*) AS n FROM jsonb_array_elements(public.red_fortryd_import_preview('{nr}')->'afvigelser') a GROUP BY 1) x").splitlines()[-1])
+
+
+def runbook_sql(noegleord: str) -> "list[str]":
+    """Den SQL i runbooken, der indeholder nøgleordet, kørt ordret mod basen. Svaret er linjerne, sorteret."""
+    sql = [s for s in re.findall(r"<<'SQL'\n(.*?)\nSQL\n|```sql\n(.*?)```|<<< \"([^\"\n]*)\"", RUNBOOK.read_text(), re.S) for s in s if noegleord in s]
+    kraev(len(sql) == 1, f"runbooken har {len(sql)} stykker SQL med {noegleord}")
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", "l3=l3p-l3", "-v", f"l2={IMPORT}", "-v", f"aktoer={tp.AKTOER}", "-d", BASE], input=sql[0],
+                       env=E, capture_output=True, text=True)
+    kraev(r.returncode == 0, f"runbookens SQL med {noegleord}: {r.stderr[-600:]}")
+    return sorted(r.stdout.split("\n")[:-1])
 
 
 def l3_bindinger() -> int:
@@ -139,7 +151,10 @@ def l2_base() -> None:
     forhold = psql(f"SET ROLE anon; SELECT count(*) FROM public.relation WHERE subjekt_type='person' AND subjekt_id IN ({p['A']},{p['D']}) AND objekt_type='estate' AND objekt_id={p['gods']}")
     kraev(forhold == "2" and l3_bindinger() == 2, f"L3 er ikke udgivet: {forhold} forhold, {l3_bindinger()} bindinger")
     rul_tilbage("L3_FORTRYD_BRUGT: bindinger 2, importer 1, raekker 4")
-    print("OK 4 L3 udgivet oven på L2 efter blokken, og så nægter tilbagerulningen", flush=True)
+    svar = {n: runbook_sql(n) for n in ("SELECT status", "red_luk_import_vindue", "samme_navn", "pg_stat_activity", "SELECT source_id", "SELECT id FROM private.creation_import")}
+    kraev(svar == {"SELECT status": ["publiceret"], "red_luk_import_vindue": ["false"], "samme_navn": ["bindinger 2", "relation 2", "samme_navn 0"], "pg_stat_activity": [],
+                   "SELECT source_id": [str(KILDE)], "SELECT id FROM private.creation_import": [imp3]}, f"runbookens SQL svarer {svar}")
+    print("OK 4 L3 udgivet oven på L2 efter blokken, runbookens egen SQL svarer rigtigt, og så nægter tilbagerulningen", flush=True)
 
     # Grundbogen spærres af L3. Det gør L2 ikke: L3 peger ikke på L2's rækker, så L2 kan fortrydes for sig, og L3 bliver, som det er. Men L2 kan så ikke
     # udgives igen med det gamle ark, for L3's rækker er kommet til i dets mål. L3 skal fortrydes først.
