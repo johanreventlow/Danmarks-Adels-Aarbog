@@ -483,6 +483,13 @@ jobs:
           s=/tmp/pg-sock
           [ -S "$s/.s.PGSQL.$PGPORT" ] || s=$(psql -X -At -d postgres -c "SELECT split_part(current_setting('unix_socket_directories'),',',1)")
           PGHOST="$s" bash tests/sql/test-tillaeg-l2-ende-til-ende.sh ci_tillaeg_l2
+      # Det samme for godser og embeder (7b L3, opgave 6), og hver konflikt holdt op mod serverens eget nej. Baser ci_tillaeg_l3p_*.
+      - name: Importkæden · pakken med godser og embeder
+        if: ${{ !cancelled() }}
+        run: |
+          s=/tmp/pg-sock
+          [ -S "$s/.s.PGSQL.$PGPORT" ] || s=$(psql -X -At -d postgres -c "SELECT split_part(current_setting('unix_socket_directories'),',',1)")
+          PGHOST="$s" bash tests/sql/test-tillaeg-l3-pakke.sh ci_tillaeg_l3p
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
