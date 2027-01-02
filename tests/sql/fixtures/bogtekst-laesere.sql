@@ -88,6 +88,8 @@ INSERT INTO laeser VALUES
   ('private.tillaeg_trin_vielse','andet',0,'klipper datoen fra et låst forslag og afviser dækkede ord; gruppen vielse prøver skriveren'),
   ('private.tillaeg_nye_maal','andet',0,'læser kun listen nye_maal i arkets autoriserede payload, altså summer. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
   ('private.tillaeg_trin_nyt_maal','andet',0,'payloaden er navnet på et gods eller en organisation, som bliver; rører intet forslag. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
+  ('private.tillaeg_forhold_felt','andet',0,'klipper et udsnit af den tekst, den får, og slår intet op. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
+  ('private.tillaeg_trin_forhold','andet',0,'klipper rolle, periode og citat fra et låst forslag og afviser dækkede ord. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql, gruppen l3'),
   ('private.tillaeg_trin_person','andet',0,'læser alene det godkendte person-id fra payloaden; identiteten gemmer id''er og regel. Nøgle og fejldetaljer prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_godkendelse','andet',0,'prøver arkets lukkede payload og opslagsnøgler. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),

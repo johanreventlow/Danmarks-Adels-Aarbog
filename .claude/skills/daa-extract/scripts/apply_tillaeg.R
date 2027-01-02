@@ -9,7 +9,7 @@
 
 tillaeg_felter <- c("import_id", "formaal", "maal", "ark_sha256", "tilstand", "manifester", "forventet_vaekst")
 tillaeg_maal_arter <- c("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
-tillaeg_trin <- c("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse")
+tillaeg_trin <- c("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse", "nyt_maal", "forhold")
 # Det, en ny familie må lægge til om andre: familien selv og den kendte partners række, også i de to samlede læseres svar.
 tillaeg_ny_familie_maa <- c("familier", "medlemsraekker", "kreds", "slaegt_familier")
 tillaeg_dele <- c("person", "family", "estate", "organisation", "place", "fact", "relation", "assertion", "conclusion", "family_member", "citation")

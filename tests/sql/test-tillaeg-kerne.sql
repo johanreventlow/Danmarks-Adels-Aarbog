@@ -2982,7 +2982,7 @@ BEGIN
 END $$;
 
 -- ---------- trinnet og dets plads ----------
-SELECT pg_temp.ts_tjek('rækkefølgen af trin',(SELECT array_agg(trin ORDER BY nr) FROM private.tillaeg_trin())=ARRAY['godkendelse','ny_person','person','accept','ny_familie','nyt_barn','faktum','vielse','nyt_maal']) \g /dev/null
+SELECT pg_temp.ts_tjek('rækkefølgen af trin',(SELECT array_agg(trin ORDER BY nr) FROM private.tillaeg_trin())=ARRAY['godkendelse','ny_person','person','accept','ny_familie','nyt_barn','faktum','vielse','nyt_maal','forhold']) \g /dev/null
 
 -- ---------- foedt_levende_privat, doed_i_listen_er_levende, gammel_levende, genafspilning og kvittering_uden_navn ----------
 BEGIN;
