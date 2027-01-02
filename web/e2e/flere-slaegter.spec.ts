@@ -204,7 +204,7 @@ test('udgivet, gæst: slægten har sine egne sider, og Reventlow sine', async ({
   await page.goto('/slaegt/ask');
   await expect(page.getByText(/4 personer · 0 besiddelser/)).toBeVisible({ timeout: 30_000 });
   await page.goto('/slaegt/reventlow');
-  await expect(page.getByText(/3 personer · 1 besiddelse/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/3 personer · 0 besiddelser/)).toBeVisible({ timeout: 30_000 }); // godset har ingen ejer og hører ikke under en slægt
   await page.goto('about:blank'); // så forsidens sene kald ikke tælles med
   t.kald.length = 0;
   await page.goto('/slaegt/ask/stamtrae');

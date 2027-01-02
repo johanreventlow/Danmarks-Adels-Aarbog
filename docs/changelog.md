@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-02 — Mobilens fælles kort: vælg slægter, og begynd roligt
+
+Kortet over alle slægter begynder nu med ét tal pr. landsdel. Tættere på kommer godserne i få store klynger, og helt tæt på alle steder. Kortet skriver, når det kun viser godser, og med ét tryk kommer
+resten frem. En valgt landsdel bliver stående i panelet, til man vælger hele Danmark. Man kan vælge op til fire slægter, også fra kortets søgefelt. Linjer vælges først, når netop én slægt er valgt.
+Et tal på kortet er nu altid antal steder, på web og mobil. En besiddelse uden ejer med slægt står ikke længere hos Reventlow, men kun under alle slægter og i søgningen; det gælder også
+web. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`; våben, mødesteder, godsets historie, tidslinje og »Din forbindelse til stedet« følger. Ingen databaseændring.
+
 ## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
 
 På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den

@@ -1,7 +1,7 @@
 // Flere slægter på telefonen: hvem ser hvad, og hvad hører til en slægts sider. Opdigtede navne.
 import { buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawExtId, type RawLineageContext, type SlaegtRaekke } from '@daa/core';
 import { gaaTilForslag } from '../gaaTilForslag';
-import { aarOgSlaegt, feedVaaben, findSlaegt, linjensSlug, linjerMedSlaegt, SLAEGTER, slaegtensBesiddelser, slaegtslag, slaegtsmodel, vaabenSlug } from '../slaegter';
+import { aarOgSlaegt, feedVaaben, findSlaegt, linjensSlug, SLAEGTER, slaegtensBesiddelser, slaegtslag, slaegtsmodel, vaabenSlug } from '../slaegter';
 
 const LINJER = [
   { id: 10, source_id: 5, kode: null, navn: 'Reventlow', slaegt_id: 1, slaegtsnavn: 'Reventlow' },
@@ -51,14 +51,13 @@ test('udgivet: hver slægt har sine egne personer og linjer', () => {
   expect(slaegter[0]).toEqual({ id: '2', slug: 'ask', navn: 'Ask' });
   expect(slaegtsmodel(model, slaegter, 'ask').persons.map((p) => p.id)).toEqual(['a', 'ra', 'g']);
   expect(slaegtsmodel(model, slaegter, 'reventlow').persons.map((p) => p.id)).toEqual(['r', 'ra']);
-  expect(linjerMedSlaegt(model.lineage!.list, slaegter).map((l) => l.navn)).toEqual(['Reventlow · Den gamle linje']); // Asks eneste linje er slægten selv
   expect(['r', 'a', 'ra', 'g'].map((id) => vaabenSlug(model, id, slaegter))).toEqual(['reventlow', 'ask', null, null]);
   expect(['11', '21', 'x', null].map((id) => linjensSlug(model, id, slaegter))).toEqual(['reventlow', 'ask', null, null]);
   expect(aarOgSlaegt({ id: 'a', years: '1700–1750' }, model, slaegter)).toBe('1700–1750 · Ask');
   expect(aarOgSlaegt({ id: 'r', years: '1700' }, model, SLAEGTER)).toBe('1700'); // én slægt: som før
   const godser = [{ id: 'A', ejerIds: ['a'] }, { id: 'R', ejerIds: ['r'] }, { id: 'U', ejerIds: [] }];
   expect(slaegtensBesiddelser(godser, model, slaegter, 'ask').map((g) => g.id)).toEqual(['A']);
-  expect(slaegtensBesiddelser(godser, model, slaegter, 'reventlow').map((g) => g.id)).toEqual(['R', 'U']);
+  expect(slaegtensBesiddelser(godser, model, slaegter, 'reventlow').map((g) => g.id)).toEqual(['R']); // U har ingen ejer og står kun under alle slægter
 });
 
 test('»Gå til« i Dit stamtræ siger slægten ved hver linje, når der er flere', () => {
