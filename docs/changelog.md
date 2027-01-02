@@ -6,6 +6,11 @@ En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten a
 børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« nederst på skærmen, og det sker, når resten er der.
 Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Hastigheden i prod er ikke målt endnu (#622). Ingen databaseændring.
 
+## 2027-01-02 — Personens side i Redaktionen siger, hvilken årbog den er fra (#552)
+
+Øverst står, hvilken årbog posten er fra. Har personen poster i andre årbøger, er der link til dem, og under »Familie« vises de forhold og børn, der kun står dér. Ægtefæller og børn, der er
+koblet som samme person, vises ikke to gange. Gælder kun poster, der er koblet som samme person. Kun web, ingen databaseændring.
+
 ## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
 
 Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
