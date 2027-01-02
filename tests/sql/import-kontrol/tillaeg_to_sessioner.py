@@ -636,7 +636,7 @@ def celle_ude():
 
 
 def celle_glemt_laas():
-    """En testkopi af accept-trinnet skriver i en række uden for målet, som ingen har låst for den. Redaktøren holder rækken og har ventet 0,8 s på P7.
+    """En testkopi af accept-trinnet skriver i en række uden for målet, som ingen har låst for den. Redaktøren holder rækken og har ventet 1,2 s på P7.
     Kravet er, at programmet siger, at et trin blev afbrudt, og at samme pakke kan køres igen, at udgivelsen er helt væk, og at hun lykkes eller får en fejl,
     hun kan se. 40P01 er tilladt og skrives ud."""
     c = Celle("glemt_laas", "to", formaal="udgiv")
@@ -651,7 +651,7 @@ def celle_glemt_laas():
     c.start([EFTER])
     c.styring.se("psql", "port_laas", "styring", stop=lambda: c.prog.poll() is not None)
     c.styring.aabn("ret_raekker")
-    sek = c.styring.se("redaktoer", "P7", "program", 0.8)
+    sek = c.styring.se("redaktoer", "P7", "program", 1.2)
     c.styring.aabn("port_laas")
     kode, ud = c.slut()
     kraev(kode == 1 and stopkode(ud) == "TILLAEG_TRIN_AFBRUDT", f"programmet svarede {kode} {stopkode(ud)}: {ud[-300:]}")
@@ -1059,11 +1059,11 @@ def taelleren_virker():
         c.styring.se("a", "advisory", "b")
         nb = b.send("SELECT pg_advisory_xact_lock(7,1);")
         frist = time.monotonic() + FRIST
-        while not (a.faerdig(na) or b.faerdig(nb)):
-            kraev(time.monotonic() < frist, "ringen blev ikke brudt")
+        # Vinderen får sin lås i samme øjeblik, som offeret afbrydes, og kan nå at svare først. Offeret kendes derfor på sin fejl.
+        while not (ofre := [(s, v) for s, n, v in ((a, na, b), (b, nb, a)) if s.faerdig(n) and s.svar(n)[0] == "40P01"]):
+            kraev(time.monotonic() < frist, "ringen blev ikke brudt, eller ingen fik 40P01")
             time.sleep(0.02)
-        offer, vinder = (a, b) if a.faerdig(na) else (b, a)
-        kraev(offer.svar(na if offer is a else nb)[0] == "40P01", "ingen fik 40P01")
+        offer, vinder = ofre[0]
         offer.koer("ROLLBACK;")
         kraev(vinder.svar(nb if offer is a else na)[0] == "00000" and c.laasninger() == 1, "serverens tæller viser ikke ringen")
     finally:

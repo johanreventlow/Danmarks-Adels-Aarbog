@@ -107469,3 +107469,1574 @@ REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, auth
 
 NOTIFY pgrst, 'reload schema';
 -- END redaktion-knapper
+
+-- BEGIN tillaeg-l3
+-- #883, skriveren til godser og embeder (docs/superpowers/plans/2027-01-01-7b-l3-skriver.md), som i schema.sql. Opgave 1: regeltypen structural_relation
+-- med syv regler og bindingen af et udsagn om et gods eller et embede til påstanden på et forhold (relation_binding_ok).
+-- Opgave 2: trinnet nyt_maal, der opretter et gods eller en organisation fra den godkendte liste, og låsen på et nyt gods, mens fristen er åben.
+-- Opgave 3: trinnet forhold, der skriver 1-5 forhold pr. accepteret forslag og binder dem til det.
+-- Ingen data ændres ud over syv nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokken redaktion-knapper.
+-- Låse, første gang: private.interpretation_promotion_rule (CHECK'en skiftes) låses helt til COMMIT. Derfor står skiftet sidst med kort ventetid.
+-- Køres blokken igen, låses intet. Kan kun rulles tilbage, indtil det første forhold er bundet til en af de syv regler.
+SET LOCAL lock_timeout = '300ms';
+SET LOCAL statement_timeout = '5s';
+
+-- Bogens ord i et forslag: værdien selv ved en egenskab og raw ved en hændelse. Alle udsnit til et forhold klippes i netop denne tekst. NULL, når
+-- formen er en anden, når der ikke er ét ordtegn, og når teksten er dækket (█).
+CREATE OR REPLACE FUNCTION private.forhold_tekst(p_interpretation_kind text, p_interpretation_value jsonb)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $forhold_tekst$
+DECLARE v_tekst text;
+BEGIN
+  IF p_interpretation_kind='property' AND jsonb_typeof(p_interpretation_value)='string' THEN v_tekst:=p_interpretation_value #>> '{}';
+  ELSIF p_interpretation_kind='event' AND jsonb_typeof(p_interpretation_value->'raw')='string' THEN v_tekst:=p_interpretation_value->>'raw'; END IF;
+  IF strpos(v_tekst,'█')>0 OR NOT private.tillaeg_har_ordtegn(v_tekst) THEN RETURN NULL; END IF;
+  RETURN v_tekst;
+END $forhold_tekst$;
+REVOKE ALL ON FUNCTION private.forhold_tekst(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Er p_vaerdi præcis det, ét felt i bindingens evidence beskriver? Enten {"char_from":n,"char_to":m}, hele ord i p_tekst (nulbaseret, til ikke med),
+-- eller {"sha256":"<64 hex>"} af en læst værdi, der ikke står ordret i teksten. Alt andet er false; svarer aldrig NULL og fejler aldrig.
+CREATE OR REPLACE FUNCTION private.forhold_felt_ok(p_felt jsonb, p_tekst text, p_vaerdi text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $forhold_felt_ok$
+BEGIN
+  IF jsonb_typeof(p_felt) IS DISTINCT FROM 'object' OR private.tillaeg_har_ordtegn(p_vaerdi) IS NOT TRUE THEN RETURN false; END IF;
+  IF p_felt ? 'sha256' THEN
+    RETURN p_felt=jsonb_build_object('sha256',encode(sha256(convert_to(p_vaerdi,'UTF8')),'hex'));
+  END IF;
+  IF (p_felt - ARRAY['char_from','char_to'])<>'{}' THEN RETURN false; END IF;
+  IF (jsonb_typeof(p_felt->'char_from')='number' AND p_felt->>'char_from' ~ '^[0-9]{1,9}$'
+      AND jsonb_typeof(p_felt->'char_to')='number' AND p_felt->>'char_to' ~ '^[0-9]{1,9}$') IS NOT TRUE THEN RETURN false; END IF;
+  BEGIN
+    RETURN coalesce(private.tillaeg_udsnit(p_tekst,(p_felt->>'char_from')::integer,(p_felt->>'char_to')::integer)=p_vaerdi,false);
+  EXCEPTION WHEN raise_exception THEN RETURN false;   -- TILLAEG_UDSNIT_UGYLDIG: uden for teksten eller midt i et ord
+  END;
+END $forhold_felt_ok$;
+REVOKE ALL ON FUNCTION private.forhold_felt_ok(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Gælder bindingen af et udsagn om et gods eller et embede? Den peger på påstanden på et forhold. Forholdets egen rolle og periode ses der ikke på:
+-- de følger redaktørens rettelse, som er en ny påstand. Bindingens evidence har præcis disse seks nøgler og aldrig bogens ord:
+--   {"operation":"tillaeg","batch_id":"<uuid>",
+--    "maal_id":<heltal>,         godsets eller organisationens id, da det blev skrevet; kun til revision, for redaktøren må flytte og lægge sammen
+--    "rolle":<felt>,             embede: positioner eller sum (forhold_felt_ok); gods: {"kode":"<ejerrolle>"}, et af de fem ord
+--    "periode":<felt>|null,      null: påstanden har ingen periode
+--    "naevnt_som":true|false}    true: påstandens date_qualifier er floruit; kun embeder
+-- Forholdet selv låses hverken i validatoren eller ved en tekstrevision, kun påstanden. Det er et valg: ingen funktion ændrer person eller målart på et
+-- forhold, og slettes forholdet, slettes den låste påstand med det.
+CREATE OR REPLACE FUNCTION private.relation_binding_ok(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $relation_binding_ok$
+-- Ét opslag pr. række på dens egen nøgle, og reglen først, som family_event_binding_ok. Svarer aldrig NULL.
+DECLARE
+  v_form text; v_praedikat text; v_slags text; v_noegle uuid; v_fortolkning uuid; v_target bigint; v_ev jsonb;
+  v_cur private.interpretation_current%ROWTYPE;
+  v_a public.assertion%ROWTYPE;
+  v_subjekttype text; v_person bigint; v_maalart text;
+  v_tekst text;
+BEGIN
+  SELECT r.value_kind,r.predicate,r.interpretation_kind,q.interpretation_key,p.interpretation_id,p.target_id,p.evidence
+    INTO v_form,v_praedikat,v_slags,v_noegle,v_fortolkning,v_target,v_ev
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='structural_relation'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  SELECT c.* INTO v_cur FROM private.interpretation_current c WHERE c.interpretation_key=v_noegle;
+  IF v_cur.id IS DISTINCT FROM v_fortolkning THEN RETURN false; END IF;
+  IF v_cur.status IS DISTINCT FROM 'accepted' THEN RETURN false; END IF;
+  IF (v_cur.predicate=v_praedikat AND v_cur.interpretation_kind=v_slags) IS NOT TRUE THEN RETURN false; END IF;
+  -- Hele værdien, ikke kun teksten: en hændelses normaliserede form kan dækkes alene.
+  IF strpos(v_cur.value::text,'█')>0 THEN RETURN false; END IF;
+  v_tekst:=private.forhold_tekst(v_cur.interpretation_kind,v_cur.value);
+  IF v_tekst IS NULL THEN RETURN false; END IF;
+
+  SELECT a.* INTO v_a FROM public.assertion a WHERE a.id=v_target;
+  IF v_a.target_type IS DISTINCT FROM 'relation' THEN RETURN false; END IF;
+  IF v_a.date_min IS NOT NULL OR v_a.date_max IS NOT NULL THEN RETURN false; END IF;
+  IF v_a.objekt_type IS NOT NULL OR v_a.objekt_id IS NOT NULL THEN RETURN false; END IF;
+  IF strpos(concat(v_a.vaerdi_tekst,v_a.date_raw),'█')>0 THEN RETURN false; END IF;
+
+  SELECT r.subjekt_type,r.subjekt_id,r.objekt_type INTO v_subjekttype,v_person,v_maalart FROM public.relation r WHERE r.id=v_a.target_id;
+  IF v_maalart IS DISTINCT FROM (CASE v_form WHEN 'forhold_gods' THEN 'estate' ELSE 'organisation' END) THEN RETURN false; END IF;
+  IF v_subjekttype IS DISTINCT FROM 'person' THEN RETURN false; END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=v_cur.source_persona_id
+                    AND i.decision_status='accepted' AND i.canonical_person_id=v_person) THEN RETURN false; END IF;
+
+  IF NOT v_ev ?& ARRAY['operation','batch_id','maal_id','rolle','periode','naevnt_som'] THEN RETURN false; END IF;
+  IF (v_ev - ARRAY['operation','batch_id','maal_id','rolle','periode','naevnt_som'])<>'{}' THEN RETURN false; END IF;
+  IF v_ev->'operation'<>'"tillaeg"' THEN RETURN false; END IF;
+  IF (jsonb_typeof(v_ev->'batch_id')='string' AND v_ev->>'batch_id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') IS NOT TRUE THEN RETURN false; END IF;
+  IF (jsonb_typeof(v_ev->'maal_id')='number' AND v_ev->>'maal_id' ~ '^-?[0-9]{1,18}$') IS NOT TRUE THEN RETURN false; END IF;
+  IF jsonb_typeof(v_ev->'naevnt_som')<>'boolean' THEN RETURN false; END IF;
+
+  IF v_a.date_qualifier IS DISTINCT FROM (CASE WHEN v_ev->'naevnt_som'='true' THEN 'floruit' END) THEN RETURN false; END IF;
+  IF v_form='forhold_gods' THEN
+    IF v_ev->'naevnt_som'='true' THEN RETURN false; END IF;
+    IF (v_a.vaerdi_tekst IN ('ejer','medejer','panthaver','forpagter','lejer')) IS NOT TRUE THEN RETURN false; END IF;
+    IF v_ev->'rolle'<>jsonb_build_object('kode',v_a.vaerdi_tekst) THEN RETURN false; END IF;
+  ELSIF NOT private.forhold_felt_ok(v_ev->'rolle',v_tekst,v_a.vaerdi_tekst) THEN RETURN false; END IF;
+  IF v_ev->'periode'='null' THEN RETURN v_a.date_raw IS NULL; END IF;
+  RETURN private.forhold_felt_ok(v_ev->'periode',v_tekst,v_a.date_raw);
+END $relation_binding_ok$;
+REVOKE ALL ON FUNCTION private.relation_binding_ok(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $assertion_binding_current$
+-- plpgsql og ikke sql: en sql-funktion planlægges forfra i hver deltransaktion, og det kostede flere millisekunder pr. element i en udgivelse.
+-- Hvert opslag går på én kendt nøgle, så en plan, der er lagt på små tabeller, også holder, når de vokser. Svaret er det samme som før
+-- (gruppen binding i tests/sql/test-tillaeg-kerne.sql).
+DECLARE
+  v_p private.interpretation_promotion%ROWTYPE;
+  v_noegle uuid;
+  v_cur private.interpretation_current%ROWTYPE;
+BEGIN
+  SELECT p.* INTO v_p FROM private.interpretation_promotion p WHERE p.id=p_promotion_id;
+  IF v_p.target_type='assertion' THEN
+    SELECT q.interpretation_key INTO v_noegle FROM private.interpretation q WHERE q.id=v_p.interpretation_id;
+    SELECT c.* INTO v_cur FROM private.interpretation_current c WHERE c.interpretation_key=v_noegle;
+    IF v_cur.id=v_p.interpretation_id AND v_cur.status='accepted'
+       -- B1 kan dække begge værdier med lige mange tegn. For tillæg er sådan en lighed ingen binding.
+       AND (v_p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(v_cur.value #>> '{}','█')=0)
+       AND EXISTS (
+         SELECT 1
+           FROM private.interpretation_promotion_rule r
+           -- OFFSET 0 er en forebyggelse: påstand og faktum findes på deres id, før reglen prøves. Den langsomme plan, hvor alle fakta af reglens type
+           -- løbes igennem, er ikke set; kontrollen kunne ikke genskabe den.
+           CROSS JOIN (SELECT a.vaerdi_tekst,a.date_raw,f.faktatype,f.subjekt_type,f.subjekt_id
+                         FROM public.assertion a JOIN public.fact f ON f.id=a.target_id
+                        WHERE a.id=v_p.target_id AND a.target_type='fact' OFFSET 0) m
+           LEFT JOIN private.source_persona_identity i
+             ON i.source_persona_id=v_cur.source_persona_id AND i.decision_status='accepted'
+          WHERE r.rule_key=v_p.rule_key AND r.rule_version=v_p.rule_version AND r.rule_mode='text_assertion'
+            AND m.faktatype=r.expected_fact_type
+            AND (NOT r.requires_persona_identity
+                 OR (i.canonical_person_id IS NOT NULL AND m.subjekt_type='person' AND m.subjekt_id=i.canonical_person_id))
+            AND private.binding_value_matches(r.value_kind,v_cur.value,m.vaerdi_tekst,m.date_raw)
+       ) THEN
+      RETURN true;
+    END IF;
+  END IF;
+  RETURN private.family_event_binding_ok(p_promotion_id) OR private.relation_binding_ok(p_promotion_id);
+END $assertion_binding_current$;
+REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_rule_predicate()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=NEW.predicate AND pr.status='active') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
+  END IF;
+  -- Trin 5b 2a: tekst/dato kun for text_assertion; relation kun for structural_family.
+  -- #883: reglens value_kind er prædikatets, med tre undtagelser: en hændelse (event) på en familie måles på sin dato (date_span), en
+  -- datoegenskab, hvis ord gemmes som tekst, hedder tekst_dato hos reglen, og et udsagn om et gods eller et embede hedder efter sit mål.
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                  WHERE pr.predicate=NEW.predicate
+                    AND ((pr.value_kind=NEW.value_kind
+                          AND ((NEW.rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (NEW.rule_mode='family_event' AND NEW.value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event')
+                      OR (NEW.rule_mode='text_assertion' AND NEW.value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property')
+                      OR (NEW.rule_mode='structural_relation' AND NEW.value_kind IN ('forhold_gods','forhold_embede')
+                          AND pr.interpretation_kind=NEW.interpretation_kind
+                          AND (pr.interpretation_kind,pr.value_kind) IN (('property','text'),('event','event'))))) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
+  END IF;
+  IF (NEW.rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                                                WHERE pr.predicate=NEW.predicate AND pr.introduced_in='db-verify-fixture') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.add_interpretation_promotion_rule_version(
+  p_rule_key text,p_predicate text,p_interpretation_kind text,p_target_type text,
+  p_expected_fact_type text,p_value_kind text,p_requires_persona_identity boolean,
+  p_requires_principal_placement boolean,p_bulk_eligible boolean,p_status text,
+  p_rule_mode text DEFAULT 'text_assertion'
+) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $$
+DECLARE v_predicate text; v_version integer;
+BEGIN
+  SELECT predicate INTO v_predicate
+    FROM private.interpretation_promotion_rule_line
+   WHERE rule_key=p_rule_key FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_LINE_NOT_FOUND'; END IF;
+  IF v_predicate<>p_predicate THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_MISMATCH'; END IF;
+  -- #147 4.2 (revision 3, R3'): Eksistens og value_kind-lighed håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
+  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: tre undtagelser fra ligheden, event med date_span i
+  -- family_event, date_raw med tekst_dato og målet i structural_relation, som i triggeren validate_interpretation_promotion_rule_predicate.
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=p_predicate AND pr.status='active') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                  WHERE pr.predicate=p_predicate
+                    AND ((pr.value_kind=p_value_kind
+                          AND ((p_rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (p_rule_mode='family_event' AND p_value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event')
+                      OR (p_rule_mode='text_assertion' AND p_value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property')
+                      OR (p_rule_mode='structural_relation' AND p_value_kind IN ('forhold_gods','forhold_embede')
+                          AND pr.interpretation_kind=p_interpretation_kind
+                          AND (pr.interpretation_kind,pr.value_kind) IN (('property','text'),('event','event'))))) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
+  END IF;
+  IF (p_rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                                              WHERE pr.predicate=p_predicate AND pr.introduced_in='db-verify-fixture') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID';
+  END IF;
+  SELECT coalesce(max(rule_version),0)+1 INTO v_version
+    FROM private.interpretation_promotion_rule WHERE rule_key=p_rule_key;
+  INSERT INTO private.interpretation_promotion_rule(
+    rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+    value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+  ) VALUES (p_rule_key,v_version,p_predicate,p_interpretation_kind,p_target_type,
+    p_expected_fact_type,p_value_kind,p_requires_persona_identity,
+    p_requires_principal_placement,p_bulk_eligible,p_status,p_rule_mode);
+  RETURN v_version;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_items(
+  p_items jsonb,p_lock boolean DEFAULT false
+) RETURNS TABLE(
+  item_ordinal integer,interpretation_id uuid,target_type text,target_id bigint,
+  eligible boolean,rule_key text,rule_version integer,reason_code text
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF jsonb_typeof(p_items)<>'array' OR jsonb_array_length(p_items)=0 THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_ITEMS_INVALID';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(p_items) AS element(item)
+     WHERE jsonb_typeof(element.item)<>'object'
+        OR (SELECT array_agg(key ORDER BY key)
+              FROM jsonb_object_keys(element.item) AS key)
+             IS DISTINCT FROM ARRAY['interpretation_id','target_id','target_type']
+        OR jsonb_typeof(element.item->'interpretation_id')<>'string'
+        OR coalesce(element.item->>'interpretation_id','') !~*
+             '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        OR jsonb_typeof(element.item->'target_type')<>'string'
+        OR element.item->>'target_type'<>'assertion'
+        OR jsonb_typeof(element.item->'target_id')<>'number'
+        OR coalesce(element.item->>'target_id','') !~ '^-?[0-9]+$'
+        OR length(element.item->>'target_id')>19
+  ) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_ITEMS_INVALID';
+  END IF;
+
+  -- Låseordenen følger de eksisterende writers: current fortolkning først
+  -- (red_decide_interpretation låser kun denne), derefter source_persona og
+  -- identity-state (red_decide_source_persona_identitys rækkefølge), så
+  -- append-only placement og til sidst kanonisk assertion/fact. De gennemsete
+  -- kanoniske writers tager ingen af de private låse, så der findes ingen
+  -- modsat cyklus i den relevante writerflade. Ukendte UUID'er bevares som
+  -- fail-closed output.
+  -- Trin 6c-2b: mål-assertionen låses FOR NO KEY UPDATE (ikke FOR SHARE). To batches med hver sin nøgle mod samme
+  -- assertion skal serialiseres, ellers kan begge passere ALREADY_BOUND_OTHER og skrive hver sin binding; den anden
+  -- venter her, og RETURN QUERY nedenfor ser under READ COMMITTED (nyt snapshot pr. sætning) den førstes promotion.
+  -- I dag maskeres kapløbet af rule_line-låsen (FOR UPDATE), fordi hver faktatype har netop ét prædikat; det er
+  -- latent, så snart to prædikater deler expected_fact_type. NO KEY UPDATE blokerer ikke FK-indsættelser (KEY SHARE).
+  -- Kendt følge: tekstrevisions-writeren (write_source_text_revision) låser assertion FOR SHARE og derefter persona,
+  -- identitet og rivalnøgler; mod validatorens omvendte orden kan det i et teoretisk tilfælde give deadlock. Postgres
+  -- afbryder da den ene side med 40P01; intet skrives halvt.
+  -- Isolationsniveau: låsen lukker kapløbet under READ COMMITTED (redaktør-/PostgREST-vejen). Under REPEATABLE READ
+  -- (overførselspakkens trin 08, transfer_pack.py bind_sql, én skriver i en ceremoni) læser RETURN QUERY transaktionens
+  -- gamle snapshot og kan overse en samtidig batchs binding. Det hul dækkes af læserens n_bind=1-værn
+  -- (public_person_facts viser ingen binding ved flere) og af ceremoniens efterkontrol: ingen assertion må have mere
+  -- end én gældende binding. Under SERIALIZABLE afbryder Postgres i stedet den ene med 40001.
+  IF p_lock THEN
+    PERFORM 1
+      FROM private.interpretation interpretation
+     WHERE interpretation.id=ANY(ARRAY(
+       SELECT current_interpretation.id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY interpretation.id FOR UPDATE;
+    PERFORM 1
+      FROM private.interpretation_promotion_rule_line rule_line
+     WHERE rule_line.predicate=ANY(ARRAY(
+       SELECT current_interpretation.predicate
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY rule_line.rule_key FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona persona
+     WHERE persona.id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY persona.id FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona_identity identity_state
+     WHERE identity_state.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY identity_state.source_persona_id FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona_placement placement
+     WHERE placement.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY placement.source_persona_id,placement.record_placement_id,placement.placement_role
+       FOR SHARE;
+    PERFORM 1
+      FROM public.assertion assertion
+     WHERE assertion.id=ANY(ARRAY(
+       SELECT (element.item->>'target_id')::bigint
+         FROM jsonb_array_elements(p_items) AS element(item)
+     ))
+     ORDER BY assertion.id FOR NO KEY UPDATE;
+    PERFORM 1
+      FROM public.fact fact
+     WHERE fact.id=ANY(ARRAY(
+       SELECT assertion.target_id
+         FROM public.assertion assertion
+        WHERE assertion.id=ANY(ARRAY(
+          SELECT (element.item->>'target_id')::bigint
+            FROM jsonb_array_elements(p_items) AS element(item)
+        )) AND assertion.target_type='fact'
+     ))
+     ORDER BY fact.id FOR SHARE;
+  END IF;
+
+  RETURN QUERY
+  WITH parsed AS (
+    SELECT ordinal::integer AS item_ordinal,
+           (element.item->>'interpretation_id')::uuid AS interpretation_id,
+           element.item->>'target_type' AS target_type,
+           (element.item->>'target_id')::bigint AS target_id,
+           count(*) OVER (
+             PARTITION BY (element.item->>'interpretation_id')::uuid,
+                          element.item->>'target_type',(element.item->>'target_id')::bigint
+           ) AS duplicate_count
+      FROM jsonb_array_elements(p_items) WITH ORDINALITY AS element(item,ordinal)
+  ), checked AS (
+    SELECT parsed.*,requested.id AS requested_id,current_interpretation.id AS current_id,
+           current_interpretation.status,current_interpretation.predicate,
+           current_interpretation.interpretation_kind,current_interpretation.value,
+           rule.rule_key,rule.rule_version,rule.rule_mode,rule.expected_fact_type,rule.value_kind,
+           rule.requires_persona_identity,rule.requires_principal_placement,rule.bulk_eligible,
+           identity_state.canonical_person_id,
+           assertion.id AS assertion_id,assertion.vaerdi_tekst,assertion.date_raw,
+           -- #883: et faktum, eller et forhold i structural_relation; aldrig begge.
+           coalesce(fact.id,forhold.id) AS emne_id,coalesce(fact.subjekt_type,forhold.subjekt_type) AS subjekt_type,
+           coalesce(fact.subjekt_id,forhold.subjekt_id) AS subjekt_id,fact.faktatype,forhold.objekt_type AS maalart,
+           EXISTS (
+             SELECT 1 FROM private.interpretation_observation observation
+              WHERE observation.interpretation_id=current_interpretation.id
+           ) AS has_observation,
+           EXISTS (
+             SELECT 1 FROM private.source_persona_placement_current placement
+              WHERE placement.source_persona_id=current_interpretation.source_persona_id
+                AND placement.decision_status='accepted'
+                AND placement.placement_role IN ('principal_member','co_principal')
+           ) AS has_principal_placement,
+           EXISTS (
+             SELECT 1 FROM private.interpretation_promotion promotion
+              WHERE promotion.interpretation_id=current_interpretation.id
+                AND promotion.target_type=parsed.target_type
+                AND promotion.target_id=parsed.target_id
+           ) AS already_promoted,
+           -- Trin 6c-2b: højst én gældende binding pr. påstand (læseren kræver præcis én, på tværs af kilder). En anden
+           -- fortolkning er en anden interpretation_key; versioner af samme nøgle er ikke »anden«. Kilde og persona
+           -- indgår ikke: en binding fra enhver kilde spærrer, og to nøgler i samme batch mod samme påstand afvises begge.
+           EXISTS (
+             SELECT 1 FROM private.interpretation_promotion other_promotion
+               JOIN private.interpretation other_interpretation
+                 ON other_interpretation.id=other_promotion.interpretation_id
+              WHERE other_promotion.target_type=parsed.target_type
+                AND other_promotion.target_id=parsed.target_id
+                AND other_interpretation.interpretation_key<>requested.interpretation_key
+                AND private.assertion_binding_current(other_promotion.id)
+           ) OR EXISTS (
+             -- Rivalen behøver ikke selv være gyldig: ethvert kendt element med en anden nøgle mod samme assertion
+             -- spærrer. Batchen er atomisk, så det påvirker kun previewets diagnose, ikke hvad der skrives.
+             SELECT 1 FROM parsed other_item
+               JOIN private.interpretation other_requested ON other_requested.id=other_item.interpretation_id
+              WHERE other_item.target_type=parsed.target_type
+                AND other_item.target_id=parsed.target_id
+                AND other_requested.interpretation_key<>requested.interpretation_key
+           ) AS already_bound_other
+      FROM parsed
+      LEFT JOIN private.interpretation requested ON requested.id=parsed.interpretation_id
+      LEFT JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+         ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation ON true
+      LEFT JOIN private.interpretation_promotion_rule_current rule
+        ON rule.predicate=current_interpretation.predicate
+       AND rule.interpretation_kind=current_interpretation.interpretation_kind
+       AND rule.target_type=parsed.target_type
+       AND rule.status='active'
+      LEFT JOIN private.source_persona_identity identity_state
+        ON identity_state.source_persona_id=current_interpretation.source_persona_id
+       AND identity_state.decision_status='accepted'
+      LEFT JOIN public.assertion assertion
+        ON assertion.id=parsed.target_id
+       AND assertion.target_type=CASE WHEN rule.rule_mode='structural_relation' THEN 'relation' ELSE 'fact' END
+      LEFT JOIN public.fact fact ON fact.id=assertion.target_id AND assertion.target_type='fact'
+      LEFT JOIN public.relation forhold ON forhold.id=assertion.target_id AND assertion.target_type='relation'
+  )
+  SELECT validated.item_ordinal,validated.interpretation_id,validated.target_type,validated.target_id,
+         validated.reason_code IS NULL AS eligible,validated.rule_key,validated.rule_version,
+         validated.reason_code
+    FROM (
+      SELECT checked.*,
+        CASE
+          WHEN checked.requested_id IS NULL THEN 'EVIDENCE_INTERPRETATION_NOT_FOUND'
+          WHEN checked.current_id IS NULL OR checked.current_id<>checked.interpretation_id
+            THEN 'EVIDENCE_INTERPRETATION_NOT_CURRENT'
+          WHEN checked.status<>'accepted' THEN 'EVIDENCE_INTERPRETATION_NOT_ACCEPTED'
+          WHEN checked.rule_key IS NULL THEN 'EVIDENCE_PROMOTION_RULE_NOT_ACTIVE'
+          -- #883: vielser og skilsmisser bindes kun af tillægskernens skriver. Står før identiteten og faktaet, så svaret er det samme, uanset hvad
+          -- der peges på: værdien af en date_span kontrolleres ikke her.
+          WHEN checked.value_kind='date_span' THEN 'EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER'
+          WHEN NOT checked.has_observation THEN 'EVIDENCE_INTERPRETATION_OBSERVATION_REQUIRED'
+          WHEN checked.requires_persona_identity AND checked.canonical_person_id IS NULL
+            THEN 'EVIDENCE_PROMOTION_IDENTITY_REQUIRED'
+          WHEN checked.requires_principal_placement AND NOT checked.has_principal_placement
+            THEN 'EVIDENCE_PROMOTION_PRINCIPAL_PLACEMENT_REQUIRED'
+          WHEN checked.assertion_id IS NULL OR checked.emne_id IS NULL THEN 'EVIDENCE_PROMOTION_TARGET_NOT_FOUND'
+          WHEN checked.requires_persona_identity
+             AND (checked.subjekt_type<>'person' OR checked.subjekt_id<>checked.canonical_person_id)
+            THEN 'EVIDENCE_PROMOTION_IDENTITY_MISMATCH'
+          WHEN checked.faktatype<>checked.expected_fact_type THEN 'EVIDENCE_PROMOTION_FACT_TYPE_MISMATCH'
+          WHEN checked.value_kind='text' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
+               IS DISTINCT FROM lower(btrim(normalize(checked.vaerdi_tekst,NFC)))
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          WHEN checked.value_kind='date_raw' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
+               IS DISTINCT FROM lower(btrim(normalize(checked.date_raw,NFC)))
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          -- #883: en ukendt form falder igennem som gyldig, så tekst_dato har sin egen gren. IS NOT TRUE: et NULL-svar er også et nej.
+          WHEN checked.value_kind='tekst_dato'
+               AND private.binding_value_matches(checked.value_kind,checked.value,checked.vaerdi_tekst,checked.date_raw) IS NOT TRUE
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          -- #883: et gods eller et embede. Her prøves kun form og målart; rolle, periode og »nævnt som« står i bindingens evidence, som først findes,
+          -- når bindingen er skrevet, og prøves af relation_binding_ok.
+          WHEN checked.rule_mode='structural_relation'
+               AND private.forhold_tekst(checked.interpretation_kind,checked.value) IS NULL
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          WHEN checked.rule_mode='structural_relation'
+               AND checked.maalart IS DISTINCT FROM CASE checked.value_kind WHEN 'forhold_gods' THEN 'estate' ELSE 'organisation' END
+            THEN 'EVIDENCE_PROMOTION_RELATION_TARGET_MISMATCH'
+          WHEN jsonb_array_length(p_items)>1 AND NOT checked.bulk_eligible
+            THEN 'EVIDENCE_PROMOTION_BULK_NOT_ELIGIBLE'
+          WHEN checked.duplicate_count>1 THEN 'EVIDENCE_PROMOTION_DUPLICATE_ITEM'
+          WHEN checked.already_promoted THEN 'EVIDENCE_PROMOTION_ALREADY_PROMOTED'
+          WHEN checked.already_bound_other THEN 'ALREADY_BOUND_OTHER'
+          ELSE NULL
+        END AS reason_code
+      FROM checked
+    ) validated
+   ORDER BY validated.item_ordinal;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.preview_interpretation_promotions(
+  p_items jsonb,p_lock boolean DEFAULT false
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
+DECLARE v_items jsonb; v_hash text; v_envelope jsonb;
+BEGIN
+  -- #883: tekst_dato og forhold bindes kun af tillægskernens skriver, som kalder validatoren direkte. Derfor står afvisningen her og ikke dér. Den rammer kun
+  -- et item, der ellers var gyldigt, så en anden grund til et nej bliver stående.
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'interpretation_id',checked.interpretation_id,'target_type',checked.target_type,
+      'target_id',checked.target_id,'eligible',checked.eligible AND kun_skriver.grund IS NULL,
+      'rule_key',checked.rule_key,'rule_version',checked.rule_version,
+      'reason_code',CASE WHEN checked.eligible THEN kun_skriver.grund ELSE checked.reason_code END
+    ) ORDER BY checked.item_ordinal),'[]'::jsonb)
+    INTO v_items
+    FROM private.validate_interpretation_promotion_items(p_items,p_lock) checked
+   CROSS JOIN LATERAL (SELECT (SELECT CASE WHEN r.value_kind='tekst_dato' THEN 'EVIDENCE_PROMOTION_TEXT_DATE_WRITER'
+        WHEN r.rule_mode='structural_relation' THEN 'EVIDENCE_PROMOTION_RELATION_WRITER' END FROM private.interpretation_promotion_rule r
+      WHERE r.rule_key=checked.rule_key AND r.rule_version=checked.rule_version) AS grund) kun_skriver;
+  v_envelope:=jsonb_build_object(
+    'contract','interpretation-promotion-preview-v1',
+    'request',p_items,
+    'validated_items',v_items
+  );
+  v_hash:=encode(digest(v_envelope::text,'sha256'),'hex');
+  RETURN jsonb_build_object('preview_hash',v_hash,'items',v_items);
+END $$;
+
+-- Opgave 2 og 3: trinnene nyt_maal og forhold. Kroppene er de sidste i schema.sql.
+-- Navneformen, som et nyt mål sammenlignes på: små bogstaver, ét mellemrum, NFC, uden usynlige tegn og uden parentestegn (det, der står i parentesen,
+-- bliver: »Prøve (Testø)« og »Prøve (Opdigtland)« er to steder). Den er sikkerhedsnettet; den rigere søgning ligger i faktatillaeg_opslag.py, hvis
+-- maal_navneform er den samme regel. tests/fixtures/maal-navneform-cases.json læses af begge prøver. Kollationen er skrevet på, så svaret er ens i alle baser.
+CREATE OR REPLACE FUNCTION private.tillaeg_maal_navneform(p_navn text)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_maal_navneform$
+DECLARE
+  c_blank constant text:=chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)||chr(5760)||chr(8192)||chr(8193)||chr(8194)
+    ||chr(8195)||chr(8196)||chr(8197)||chr(8198)||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)||chr(12288)||'()';
+  c_usynlig constant text:=chr(173)||chr(8203)||chr(8204)||chr(8205)||chr(8206)||chr(8207)||chr(8234)||chr(8235)||chr(8236)||chr(8237)||chr(8238)
+    ||chr(8288)||chr(8289)||chr(8290)||chr(8291)||chr(8292)||chr(65279);
+BEGIN
+  RETURN btrim(regexp_replace(lower(normalize(translate(p_navn,c_blank||c_usynlig,repeat(' ',length(c_blank))),NFC) COLLATE "und-x-icu"),' +',' ','g'),' ');
+END $tillaeg_maal_navneform$;
+
+-- Et navn eller et læst ord, som det må skrives: højst 200 tegn med mindst ét ordtegn, samlede tegn (NFC), ét almindeligt mellemrum ad gangen og ingen i
+-- enderne, og hverken styretegn, andre blanktegn, usynlige tegn eller dækket tekst. maal_navn_ok i faktatillaeg_opslag.py er den samme regel.
+CREATE OR REPLACE FUNCTION private.tillaeg_kort_tekst_ok(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_kort_tekst_ok$
+BEGIN
+  RETURN length(p_tekst)<=200 AND private.tillaeg_har_ordtegn(p_tekst) AND p_tekst=normalize(p_tekst,NFC)
+    AND p_tekst !~ U&'^ | $|  |[\0001-\001F\007F-\00A0\00AD\1680\2000-\200F\2028-\202F\205F-\206F\2588\3000\FEFF]';
+END $tillaeg_kort_tekst_ok$;
+
+-- Nøglen i elementet tillaeg:nyt_maal:<nøgle> og i godkendelsens liste nye_maal.
+CREATE OR REPLACE FUNCTION private.tillaeg_maal_noegle(p_art text,p_navn text)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_maal_noegle$
+BEGIN
+  RETURN encode(sha256(convert_to(p_art||':'||private.tillaeg_maal_navneform(p_navn),'UTF8')),'hex');
+END $tillaeg_maal_noegle$;
+
+-- Godkendelsens liste over nye mål i importens nuværende kørsel, {} uden en liste og NULL uden en godkendelse. Læses som i tillaeg_daekning: af
+-- autorisationen, og kun når den er den, godkendelsen har gemt summen af.
+CREATE OR REPLACE FUNCTION private.tillaeg_nye_maal(p_import_id uuid)
+RETURNS text[] LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_nye_maal$
+DECLARE v_ark jsonb;
+BEGIN
+  SELECT a.authorized_elements->e.element_id INTO v_ark
+    FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.creation_import_batch c ON c.import_id=i.id AND c.koersel=i.koersel
+    JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg' AND e.element_id='tillaeg:godkendelse:'||i.import_key
+    JOIN private.reimport_batch b ON b.id=e.batch_id
+    JOIN private.reimport_authorization a ON a.id=b.authorization_id
+   WHERE i.id=p_import_id AND g.payload_sha256=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id);
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN ARRAY(SELECT jsonb_array_elements_text(coalesce(v_ark->'nye_maal','[]')));
+END $tillaeg_nye_maal$;
+
+-- Trinnet nyt_maal: ét nyt gods eller én ny organisation, før de forhold, der peger på det. Payload: præcis {"art":"gods"|"organisation","navn":tekst}.
+-- Arten (slags) og stedet er altid NULL: bogen siger dem ikke, og der gættes ikke. Findes navneformen, stopper alt, også når den er »ikke et gods« eller
+-- lagt sammen med et andet; intet genbruges af sig selv. Låsen på change_set gør, at ingen redaktør kan oprette samme navn imens.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_nyt_maal(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_nyt_maal$
+DECLARE v_nye text[]; v_navn text; v_form text; v_findes boolean; v_id bigint; v_tabel text;
+BEGIN
+  PERFORM private.tillaeg_bevis(p_import.id,'udgiv');
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_NYT_MAAL_PAYLOAD_UGYLDIG'; END IF;
+  v_navn:=p_payload->>'navn';
+  v_form:=private.tillaeg_maal_navneform(v_navn);
+  IF p_payload-ARRAY['art','navn'] IS DISTINCT FROM '{}' OR (p_payload->>'art' IN ('gods','organisation')) IS NOT TRUE
+     OR jsonb_typeof(p_payload->'navn') IS DISTINCT FROM 'string' OR NOT private.tillaeg_kort_tekst_ok(v_navn) THEN
+    RAISE EXCEPTION 'TILLAEG_NYT_MAAL_PAYLOAD_UGYLDIG';
+  END IF;
+  IF p_noegle IS DISTINCT FROM private.tillaeg_maal_noegle(p_payload->>'art',v_navn) THEN RAISE EXCEPTION 'TILLAEG_NYT_MAAL_NOEGLE'; END IF;
+  v_nye:=private.tillaeg_nye_maal(p_import.id);
+  IF v_nye IS NULL THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  IF NOT p_noegle=ANY(v_nye) THEN RAISE EXCEPTION 'TILLAEG_NYT_MAAL_IKKE_GODKENDT'; END IF;
+  IF p_payload->>'art'='gods' THEN
+    v_tabel:='estate';
+    v_findes:=EXISTS (SELECT 1 FROM public.estate e WHERE private.tillaeg_maal_navneform(e.navn)=v_form);
+  ELSE
+    v_tabel:='organisation';
+    v_findes:=EXISTS (SELECT 1 FROM public.organisation o WHERE private.tillaeg_maal_navneform(o.navn)=v_form);
+  END IF;
+  IF v_findes THEN RAISE EXCEPTION 'TILLAEG_MAAL_FINDES'; END IF;
+  IF v_tabel='estate' THEN INSERT INTO public.estate(navn) VALUES (v_navn) RETURNING id INTO v_id;
+  ELSE INSERT INTO public.organisation(navn) VALUES (v_navn) RETURNING id INTO v_id; END IF;
+  RETURN jsonb_build_object('status','oprettet','tabel',v_tabel,'maal_id',v_id);
+END $tillaeg_trin_nyt_maal$;
+
+-- Et felt i et forhold, rolle, periode eller citat, som payloaden bærer det. Enten står ordene i forslaget, og så sendes kun stedet
+-- ({"char_from","char_to"}, nulbaseret, til ikke med, hele ord), eller de er læst i sammenhængen og sendes selv ({"tekst"}). En læst værdi, der kunne
+-- være klippet af teksten, afvises: bindingen gemmer kun dens sum, og den skal aldrig stå for noget, der kan vises i bogen.
+CREATE OR REPLACE FUNCTION private.tillaeg_forhold_felt(p_felt jsonb,p_tekst text)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_forhold_felt$
+DECLARE v text; v_fra integer:=0; v_naeste integer; v_t text; v_o text;
+BEGIN
+  IF jsonb_typeof(p_felt) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG'; END IF;
+  IF p_felt ? 'tekst' THEN
+    v:=p_felt->>'tekst';
+    IF p_felt-'tekst'::text<>'{}' OR jsonb_typeof(p_felt->'tekst')<>'string' OR NOT private.tillaeg_kort_tekst_ok(v) THEN
+      RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
+    END IF;
+    -- Uden forskel på store og små bogstaver; stederne regnes i de små, for et tegn kan blive til to.
+    v_t:=lower(p_tekst COLLATE "und-x-icu"); v_o:=lower(v COLLATE "und-x-icu");
+    LOOP
+      v_naeste:=strpos(substr(v_t,v_fra+1),v_o);
+      EXIT WHEN v_naeste=0;
+      v_fra:=v_fra+v_naeste;   -- forekomsten begynder efter v_fra-1 tegn
+      IF NOT private.tillaeg_deler_ord(v_t,v_fra-1) AND NOT private.tillaeg_deler_ord(v_t,v_fra-1+length(v_o)) THEN
+        RAISE EXCEPTION 'TILLAEG_LAEST_STAAR_I_TEKSTEN';
+      END IF;
+    END LOOP;
+    RETURN v;
+  END IF;
+  IF p_felt-ARRAY['char_from','char_to']<>'{}' OR (jsonb_typeof(p_felt->'char_from')='number' AND p_felt->>'char_from' ~ '^[0-9]{1,9}$'
+      AND jsonb_typeof(p_felt->'char_to')='number' AND p_felt->>'char_to' ~ '^[0-9]{1,9}$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
+  END IF;
+  v:=private.tillaeg_udsnit(p_tekst,(p_felt->>'char_from')::integer,(p_felt->>'char_to')::integer);
+  IF v ~ U&'^[\0009-\000D \00A0]|[\0009-\000D \00A0]$' THEN RAISE EXCEPTION 'TILLAEG_UDSNIT_UGYLDIG'; END IF;
+  RETURN v;
+END $tillaeg_forhold_felt$;
+
+-- Trinnet forhold: ét accepteret forslag om et gods eller et embede bliver til 1-5 forhold fra personen til målet; alle eller ingen. Payload, præcis:
+--   {"person_id":n,"rule":"person-estate-v1","forhold":[{
+--      "maal":{"id":n} | {"ny":"<nøglen på et nyt mål i samme udgivelse>"},
+--      "rolle":<felt>                 embede; gods: {"kode":"ejer"|"medejer"|"panthaver"|"forpagter"|"lejer"},
+--      "periode":<felt> | null, "naevnt_som":true|false (kun embeder), "citat":{"char_from":n,"char_to":m}}]}
+-- Et felt læses af private.tillaeg_forhold_felt. Rækkerne er som Redaktionens egne (red_tilfoej_ejerforhold og red_tilfoej_embede), men uden ændringssæt
+-- og stempel, så oprindelsen er bogens. Findes forholdet, stopper alt (TILLAEG_FORHOLD_FINDES): samme person eller en i hendes samme_som-gruppe, samme
+-- mål, og samme rolle og periode, som forholdet har nu, eller som en af dets påstande siger (redaktøren kan have rettet forholdet). Ordene sammenlignes i
+-- navneformen (private.tillaeg_maal_navneform), og en tom periode er ingen periode. To perioder er også ens, når private.laes_periode læser dem til de samme
+-- fire grænser (»1712-31« og »1712–1731«), og som tekst regnes streger for ens, for den læste kan være skrevet med en anden end bogens (»ca. 1712-31« og »ca. 1712–31«);
+-- i en rolle er de tegn som andre. Hverken kilden eller »nævnt som« gør et forhold til et andet. Det gælder også to ens i samme liste og et, et tidligere element har skrevet.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_forhold(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_forhold$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_forslag private.interpretation%ROWTYPE;
+  v_ark private.creation_import_godkendelse%ROWTYPE;
+  v_regel private.interpretation_promotion_rule%ROWTYPE;
+  v_person bigint; v_grund text; v_tekst text; v_poster uuid[]; v_side integer; v_foer jsonb;
+  f jsonb; v_art text; v_maal bigint; v_rolle text; v_periode text; v_laest record; v_citat text; v_type text; v_rolle_ev jsonb; v_periode_ev jsonb;
+  v_relation bigint; v_assertion bigint; v_citation bigint; v_conclusion bigint; v_promotion uuid; v_valideret record;
+  v_svar jsonb[]:='{}'; v_bevisled jsonb[]:='{}'; n integer;
+  c_streg constant text:=U&'[\2010-\2015\2212]';   -- de streger, private.laes_periode også læser som bindestreg
+BEGIN
+  IF (p_noegle ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  SELECT * INTO v_forslag FROM private.interpretation_current WHERE interpretation_key=p_noegle::uuid;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR p_payload-ARRAY['person_id','rule','forhold'] IS DISTINCT FROM '{}'
+     OR (jsonb_typeof(p_payload->'person_id')='number' AND p_payload->>'person_id' ~ '^-?[0-9]{1,18}$') IS NOT TRUE
+     OR jsonb_typeof(p_payload->'rule') IS DISTINCT FROM 'string' OR jsonb_typeof(p_payload->'forhold') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
+  END IF;
+  IF jsonb_array_length(p_payload->'forhold') NOT BETWEEN 1 AND 5 THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG'; END IF;
+  v_person:=(p_payload->>'person_id')::bigint;
+
+  -- Forslaget, som i trinnet faktum: godkendt, grundlagets, i målet, uden grund, ikke dækket og accepteret i denne udgivelse.
+  SELECT * INTO v_ark FROM private.creation_import_godkendelse WHERE import_id=p_import.id AND koersel=p_import.koersel;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  -- Kilden er et ekstra værn: private.tillaeg_forslag giver kun forslag fra den.
+  IF v_forslag.source_id IS DISTINCT FROM p_import.source_id
+     OR (private.import_tillaeg_config(p_import.id)->'praedikater' ? v_forslag.predicate) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM private.tillaeg_forslag(p_import.source_id,v_ark.s3_batch_ids,v_forslag.interpretation_key) x WHERE x.id=v_forslag.id) THEN
+    RAISE EXCEPTION 'TILLAEG_FORSLAG_FREMMED';
+  END IF;
+  IF (v_bevis.maal->'fortolkninger' ? p_noegle) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+  SELECT d.vaerdi->>'grund' INTO v_grund FROM private.creation_import_disposition d
+   WHERE d.import_id=p_import.id AND d.koersel=p_import.koersel AND d.art='forslag' AND d.noegle=private.import_vielse_noegle(v_forslag.id);
+  IF v_grund='afvist' OR v_forslag.status='rejected' THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_AFVIST'; END IF;
+  IF v_grund IS NOT NULL OR strpos(v_forslag.value::text,'█')>0 OR EXISTS (
+    SELECT 1 FROM private.interpretation_promotion p WHERE p.interpretation_id=v_forslag.id AND p.target_type='assertion'
+      AND private.assertion_binding_current(p.id)) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_DAEKKET'; END IF;
+  IF v_forslag.status IS DISTINCT FROM 'accepted' OR NOT EXISTS (
+    SELECT 1 FROM private.reimport_event e
+     WHERE e.batch_id=ANY(ARRAY(SELECT c.batch_id FROM private.creation_import_batch c
+         WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid))
+       AND e.element_id='tillaeg:accept:'||p_noegle AND e.operation='tillaeg' AND e.payload->>'trin'='accept'
+       AND e.payload#>'{result_receipt,interpretation_id}'=to_jsonb(v_forslag.id)) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_IKKE_ACCEPTERET'; END IF;
+
+  -- Personen: personaens, grundlagets og død. En nulevende får aldrig et forhold herfra, heller ikke i et tillæg uden grundlag.
+  -- decision_status er et ekstra værn: en CHECK på tabellen kræver, at kun en accepteret afgørelse har en person.
+  IF NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=v_forslag.source_persona_id
+                   AND i.decision_status='accepted' AND i.canonical_person_id=v_person) THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  PERFORM private.tillaeg_person_ok(p_import.id,v_person);
+  SELECT to_jsonb(p) INTO v_foer FROM public.person p WHERE p.id=v_person;
+  IF v_foer->'levende' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'TILLAEG_PERSON_IKKE_AFDOED'; END IF;
+  -- Støtten er forankret til personaens egen post, som i trinnet faktum.
+  v_poster:=ARRAY(SELECT DISTINCT r.id FROM private.source_persona_mention pm
+    JOIN private.source_mention m ON m.id=pm.mention_id
+    JOIN private.source_observation om ON om.id=m.observation_id
+    JOIN LATERAL (SELECT a.source_record_id FROM private.source_record_anchor_current a
+                   WHERE a.occurrence_id=om.occurrence_id AND a.decision_status='accepted' OFFSET 0) a ON true
+    JOIN private.source_record r ON r.id=a.source_record_id AND r.source_id=p_import.source_id
+    WHERE pm.persona_id=v_forslag.source_persona_id AND pm.mention_role='primary');
+  IF cardinality(v_poster) IS DISTINCT FROM 1 OR EXISTS (
+    SELECT 1 FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+     WHERE io.interpretation_id=v_forslag.id AND io.evidence_role='supporting' AND (
+       SELECT ao.decision_status FROM private.source_record_anchor_event ao
+        WHERE ao.source_record_id=v_poster[1] AND ao.occurrence_id=o.occurrence_id ORDER BY ao.version DESC LIMIT 1) IS DISTINCT FROM 'accepted') THEN
+    RAISE EXCEPTION 'TILLAEG_FORSLAG_FREMMED';
+  END IF;
+
+  SELECT * INTO v_regel FROM private.interpretation_promotion_rule_current
+   WHERE rule_key=p_payload->>'rule' AND predicate=v_forslag.predicate AND interpretation_kind=v_forslag.interpretation_kind AND status='active'
+     AND rule_mode='structural_relation' AND target_type='assertion';
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_REGEL'; END IF;
+  v_art:=CASE v_regel.value_kind WHEN 'forhold_gods' THEN 'estate' ELSE 'organisation' END;
+  v_tekst:=private.forhold_tekst(v_forslag.interpretation_kind,v_forslag.value);
+  IF v_tekst IS NULL THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_VAERDI'; END IF;
+  SELECT o.page_from INTO v_side FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+   WHERE io.interpretation_id=v_forslag.id AND io.evidence_role='supporting' ORDER BY io.ordinal LIMIT 1;
+  IF v_side IS NULL THEN RAISE EXCEPTION 'TILLAEG_CITAT_TEKST'; END IF;
+
+  FOR f IN SELECT x FROM jsonb_array_elements(p_payload->'forhold') WITH ORDINALITY e(x,nr) ORDER BY nr LOOP
+    IF jsonb_typeof(f)<>'object' OR (f ?& ARRAY['maal','rolle','periode','naevnt_som','citat']) IS NOT TRUE
+       OR f-ARRAY['maal','rolle','periode','naevnt_som','citat'] IS DISTINCT FROM '{}' OR jsonb_typeof(f->'maal')<>'object'
+       OR jsonb_typeof(f->'naevnt_som')<>'boolean' OR (v_art='estate' AND f->'naevnt_som'='true') OR f->'citat' ? 'tekst' THEN
+      RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
+    END IF;
+    -- Målet: et, der stod i arket, eller et, som denne udgivelse selv har oprettet.
+    IF f->'maal' ? 'ny' THEN
+      IF (f->'maal')-'ny'::text<>'{}' OR (f->'maal'->>'ny' ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG'; END IF;
+      SELECT (e.payload#>>'{result_receipt,maal_id}')::bigint INTO v_maal FROM private.reimport_event e
+       WHERE e.batch_id=ANY(ARRAY(SELECT c.batch_id FROM private.creation_import_batch c
+           WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid))
+         AND e.element_id='tillaeg:nyt_maal:'||(f->'maal'->>'ny') AND e.operation='tillaeg' AND e.payload#>>'{result_receipt,tabel}'=v_art;
+      IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_NYT_MAAL_MANGLER'; END IF;
+    ELSE
+      IF (f->'maal')-'id'::text<>'{}' OR (jsonb_typeof(f->'maal'->'id')='number' AND f->'maal'->>'id' ~ '^-?[0-9]{1,18}$') IS NOT TRUE THEN
+        RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG';
+      END IF;
+      v_maal:=(f->'maal'->>'id')::bigint;
+      IF (v_bevis.maal->(CASE v_art WHEN 'estate' THEN 'godser' ELSE 'organisationer' END) @> jsonb_build_array(v_maal)) IS NOT TRUE THEN
+        RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL';
+      END IF;
+      -- Et mål, en anden import har oprettet og stadig kan fortryde. Samme betingelse som TILLAEG_PERSON_I_ANDEN_IMPORT i red_tillaeg_laas.
+      IF EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.creation_import i ON i.id=w.import_id
+                  WHERE w.tabel=v_art AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_maal) AND i.id<>p_import.id AND i.status<>'fortrudt'
+                    AND i.vindue_lukket_at IS NULL AND (i.publiceret_at IS NULL OR i.publiceret_at+interval '14 days'>clock_timestamp())) THEN
+        RAISE EXCEPTION 'TILLAEG_MAAL_I_ANDEN_IMPORT';
+      END IF;
+      -- En sammenlægning følges ikke: målet er så et andet end det, arket viste.
+      IF v_art='estate' AND EXISTS (SELECT 1 FROM public.estate e WHERE e.id=v_maal AND (e.slags='ikke_gods' OR EXISTS (
+           SELECT 1 FROM public.relation r WHERE r.subjekt_type='estate' AND r.subjekt_id=e.id AND r.rolle='sammenlagt_i'))) THEN
+        RAISE EXCEPTION 'TILLAEG_MAAL_IKKE_RENT';
+      END IF;
+    END IF;
+
+    IF v_art='estate' THEN
+      IF jsonb_typeof(f->'rolle')<>'object' OR (f->'rolle')-'kode'::text<>'{}' THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PAYLOAD_UGYLDIG'; END IF;
+      v_rolle:=f->'rolle'->>'kode'; v_rolle_ev:=f->'rolle';
+      IF (v_rolle=ANY(ARRAY['ejer','medejer','panthaver','forpagter','lejer'])) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_ROLLE'; END IF;
+    ELSE
+      v_rolle:=private.tillaeg_forhold_felt(f->'rolle',v_tekst);
+      v_rolle_ev:=CASE WHEN f->'rolle' ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(v_rolle,'UTF8')),'hex')) ELSE f->'rolle' END;
+      -- Systemets egne ord; samme liste som i red_tilfoej_embede.
+      IF lower(v_rolle)=ANY(ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af','henviser_til','fejlpost_af']) THEN
+        RAISE EXCEPTION 'TILLAEG_FORHOLD_ROLLE';
+      END IF;
+    END IF;
+    v_periode:=CASE WHEN f->'periode'<>'null' THEN private.tillaeg_forhold_felt(f->'periode',v_tekst) END; v_periode_ev:='null';
+    SELECT * INTO v_laest FROM private.laes_periode(v_periode);
+    IF v_periode IS NOT NULL THEN
+      v_periode_ev:=CASE WHEN f->'periode' ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(v_periode,'UTF8')),'hex')) ELSE f->'periode' END;
+      IF v_laest.status='omvendt' OR (v_laest.status IS DISTINCT FROM 'laest' AND v_periode !~ '[0-9]{3,4}') THEN RAISE EXCEPTION 'TILLAEG_FORHOLD_PERIODE'; END IF;
+    END IF;
+    v_citat:=private.tillaeg_forhold_felt(f->'citat',v_tekst);
+    v_type:=CASE WHEN f->'naevnt_som'='true' THEN 'floruit' END;
+
+    IF EXISTS (SELECT 1 FROM public._samme_som_gruppe(v_person) g JOIN public.relation r ON r.subjekt_type='person' AND r.subjekt_id=g.pid
+                CROSS JOIN LATERAL (SELECT r.rolle,r.periode_raw
+                  UNION ALL SELECT coalesce(a.vaerdi_tekst,r.rolle),a.date_raw FROM public.assertion a WHERE a.target_type='relation' AND a.target_id=r.id) x(rolle,periode)
+                WHERE r.objekt_type=v_art AND r.objekt_id=v_maal AND private.tillaeg_maal_navneform(x.rolle)=private.tillaeg_maal_navneform(v_rolle)
+                  AND (coalesce(private.tillaeg_maal_navneform(regexp_replace(x.periode,c_streg,'-','g')),'')=coalesce(private.tillaeg_maal_navneform(regexp_replace(v_periode,c_streg,'-','g')),'')
+                    OR (v_laest.status='laest' AND EXISTS (SELECT 1 FROM private.laes_periode(x.periode) l WHERE l.status='laest'
+                      AND (l.start_min,l.start_max,l.end_min,l.end_max) IS NOT DISTINCT FROM (v_laest.start_min,v_laest.start_max,v_laest.end_min,v_laest.end_max))))) THEN
+      RAISE EXCEPTION 'TILLAEG_FORHOLD_FINDES';
+    END IF;
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type)
+    VALUES ('person',v_person,v_art,v_maal,v_rolle,v_periode,v_type) RETURNING id INTO v_relation;
+    INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,date_qualifier,uforanderlig)
+    VALUES ('relation',v_relation,v_rolle,v_periode,v_type,true) RETURNING id INTO v_assertion;
+    INSERT INTO public.citation(assertion_id,source_id,side,citat_tekst,citat_dato,kvalitet)
+    VALUES (v_assertion,p_import.source_id,v_side::text,v_citat,NULL,NULL) RETURNING id INTO v_citation;
+    INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status,blaastemplet_af,blaastemplet_naar)
+    VALUES ('relation',v_relation,v_assertion,'afklaret',NULL,NULL) RETURNING id INTO v_conclusion;
+    v_svar:=v_svar||jsonb_build_object('maal_id',v_maal,'relation_id',v_relation,'assertion_id',v_assertion,'citation_id',v_citation,'conclusion_id',v_conclusion);
+    v_bevisled:=v_bevisled||jsonb_build_object('operation','tillaeg','batch_id',p_batch.id,'maal_id',v_maal,'rolle',v_rolle_ev,'periode',v_periode_ev,
+      'naevnt_som',f->'naevnt_som');
+  END LOOP;
+
+  -- Alle påstandene prøves, før den første bindes: derefter er forslaget i brug.
+  FOR n IN 1..cardinality(v_svar) LOOP
+    SELECT * INTO v_valideret FROM private.validate_interpretation_promotion_items(jsonb_build_array(
+      jsonb_build_object('interpretation_id',v_forslag.id,'target_type','assertion','target_id',v_svar[n]->'assertion_id')),false);
+    IF v_valideret.eligible IS NOT TRUE OR (v_valideret.rule_key,v_valideret.rule_version) IS DISTINCT FROM (v_regel.rule_key,v_regel.rule_version) THEN
+      RAISE EXCEPTION 'TILLAEG_BINDING';
+    END IF;
+  END LOOP;
+  FOR n IN 1..cardinality(v_svar) LOOP
+    INSERT INTO private.interpretation_promotion(interpretation_id,rule_key,rule_version,target_type,target_id,evidence,promoted_by,promoted_by_name)
+    VALUES (v_forslag.id,v_regel.rule_key,v_regel.rule_version,'assertion',(v_svar[n]->>'assertion_id')::bigint,v_bevisled[n],auth.uid(),auth.uid()::text)
+    RETURNING id INTO v_promotion;
+    IF private.assertion_binding_current(v_promotion) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_BINDING'; END IF;
+    v_svar[n]:=v_svar[n]||jsonb_build_object('promotion_id',v_promotion);
+  END LOOP;
+
+  -- Et forhold ændrer intet ved personen, heller ikke et vist felt.
+  IF v_foer IS DISTINCT FROM (SELECT to_jsonb(p) FROM public.person p WHERE p.id=v_person) THEN RAISE EXCEPTION 'TILLAEG_PERSON_AENDRET'; END IF;
+  RETURN jsonb_build_object('status','skrevet','antal',cardinality(v_svar),'forhold',to_jsonb(v_svar));
+END $tillaeg_trin_forhold$;
+
+-- Afslutningen som før, og med en gren for forhold og nye mål. Citatets steder, rækkerne og godkendelsens liste holdes op mod hinanden her, så et trin, der tager fejl, ikke kan udgives.
+-- Trinnet skriver selv både rækkerne og bindingens bevis, så deres indbyrdes enighed siger intet: beviset holdes op mod det godkendte led (rolle, periode, »nævnt som« og mål), og
+-- bindingen (private.relation_binding_ok) mod rækkerne. Hvert godkendt led skal også være blevet til en række; ellers kunne et glemt led udgives som færdigt.
+CREATE OR REPLACE FUNCTION public.red_tillaeg_afslut(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_bevis private.tillaeg_udgivelse%ROWTYPE; v_import private.creation_import%ROWTYPE;
+  v_maal record; v_visning jsonb; v_afledt jsonb; v_aendret jsonb:='[]'; v_antal jsonb; v_floruit bigint[]; v_titelkort bigint[]; v_personer bigint[];
+  v_nye jsonb; v_nye_personer bigint[]:='{}'; v_nye_familier bigint[]:='{}';   -- kun dem, denne import har skrevet nu, og som har et kort
+  v_slettede bigint[]:='{}';   -- kun ved en fortrydelse: dem, den selv har slettet
+  v_fejl text; r record;
+  v_tom constant text:=encode(sha256(convert_to('null','UTF8')),'hex');
+  v_blank constant text:=encode(sha256(convert_to('""','UTF8')),'hex');
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  v_bevis:=private.tillaeg_bevis(p_import_id,NULL);
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  IF v_import.status IS DISTINCT FROM (CASE WHEN v_bevis.formaal='udgiv' THEN 'publiceret' ELSE 'fortrudt' END)
+     OR EXISTS (SELECT 1 FROM private.creation_import_batch WHERE import_id=p_import_id AND NOT import_finaliseret) THEN
+    RAISE EXCEPTION 'TILLAEG_IKKE_FAERDIG';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+             WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.tabel='private.narrative_publication_event') THEN
+    RAISE EXCEPTION 'TILLAEG_BIOGRAFI';
+  END IF;
+  IF v_bevis.tilstand<>'{}'::jsonb AND private.tillaeg_tilstand(v_bevis.maal,p_import_id) IS DISTINCT FROM v_bevis.tilstand THEN
+    RAISE EXCEPTION 'TILLAEG_GRUNDLAG_ROERT';
+  END IF;
+  SELECT * INTO v_maal FROM private.tillaeg_maalraekker(v_bevis.maal,'{}');
+
+  IF v_bevis.formaal='udgiv' THEN
+    SELECT coalesce(jsonb_agg(to_jsonb(n)),'[]') INTO v_nye FROM private.tillaeg_nye_raekker(p_import_id) n;
+    v_nye_personer:=ARRAY(SELECT (n#>>'{pk,id}')::bigint FROM jsonb_array_elements(v_nye) n WHERE n->>'tabel'='person');
+    v_nye_familier:=ARRAY(SELECT (n#>>'{pk,id}')::bigint FROM jsonb_array_elements(v_nye) n WHERE n->>'tabel'='family');
+    WITH egne AS MATERIALIZED (SELECT * FROM private.tillaeg_egne(p_import_id)),
+    egne_fakta AS MATERIALIZED (
+      SELECT f.* FROM egne w JOIN public.fact f ON f.id=CASE WHEN w.tabel='fact' THEN (w.pk->>'id')::bigint END
+    ), egne_paastande AS MATERIALIZED (
+      SELECT a.* FROM egne w JOIN public.assertion a ON a.id=CASE WHEN w.tabel='assertion' THEN (w.pk->>'id')::bigint END
+    ), egne_konklusioner AS MATERIALIZED (
+      SELECT c.* FROM egne w JOIN public.conclusion c ON c.id=CASE WHEN w.tabel='conclusion' THEN (w.pk->>'id')::bigint END
+    ), egne_citationer AS MATERIALIZED (
+      SELECT c.*,w.batch_id FROM egne w
+        JOIN public.citation c ON c.id=CASE WHEN w.tabel='citation' THEN (w.pk->>'id')::bigint END
+    ), egne_forhold AS MATERIALIZED (
+      SELECT h.* FROM egne w JOIN public.relation h ON h.id=CASE WHEN w.tabel='relation' THEN (w.pk->>'id')::bigint END
+    ), nye_maal AS MATERIALIZED (
+      SELECT 'estate' AS tabel,e.id,private.tillaeg_maal_noegle('gods',e.navn) AS noegle FROM egne w
+        JOIN public.estate e ON e.id=CASE WHEN w.tabel='estate' THEN (w.pk->>'id')::bigint END
+      UNION ALL SELECT 'organisation',o.id,private.tillaeg_maal_noegle('organisation',o.navn) FROM egne w
+        JOIN public.organisation o ON o.id=CASE WHEN w.tabel='organisation' THEN (w.pk->>'id')::bigint END
+    ), led AS MATERIALIZED (
+      -- Hvert godkendt forhold, og de rækker, det ifølge kvitteringen blev til. Kun autorisationen har stederne til citatet.
+      SELECT f.led->'citat' AS citat,f.led->'maal' AS maal,f.led->'rolle' AS rolle,f.led->'periode' AS periode,f.led->'naevnt_som' AS naevnt_som,
+        e.batch_id,e.element_id,e.payload#>ARRAY['result_receipt','forhold',(f.nr-1)::text] AS svar
+      FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg' AND e.payload->>'trin'='forhold'
+      JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
+      CROSS JOIN LATERAL jsonb_array_elements(a.authorized_elements->e.element_id->'forhold') WITH ORDINALITY f(led,nr)
+      WHERE c.import_id=p_import_id AND c.koersel=v_import.koersel
+        AND e.payload->>'authorized_payload_sha256'=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id)
+    ), forholdscitater AS (
+      SELECT (l.svar->>'citation_id')::bigint AS id,
+        private.tillaeg_udsnit(private.forhold_tekst(i.interpretation_kind,i.value),(l.citat->>'char_from')::integer,(l.citat->>'char_to')::integer) AS tekst
+      FROM led l JOIN private.interpretation_promotion t ON t.id=(l.svar->>'promotion_id')::uuid JOIN private.interpretation i ON i.id=t.interpretation_id
+    ), skrevne AS MATERIALIZED (
+      SELECT w.tabel,w.batch_id,w.element_id FROM private.creation_import_write w
+      JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.op='INSERT'
+        AND (w.klasse='slettes' OR (w.klasse='skelet' AND
+          (b.begin_xid=v_bevis.xid OR w.tabel NOT LIKE 'private.%' OR private.tillaeg_element_led(w.element_id) IS NOT NULL)))
+    ), afledte AS MATERIALIZED (
+      SELECT t.tabel FROM (SELECT DISTINCT tabel FROM skrevne) t WHERE private.creation_import_afledt_tabel(t.tabel)
+    ), bindinger AS (
+      -- Én beregning pr. påstand, også når arket giver flere citationer til samme påstand.
+      SELECT t.target_id,count(*) AS antal,min(s.page_from) AS side FROM egne w
+      JOIN private.interpretation_promotion t ON t.id=CASE WHEN w.tabel='private.interpretation_promotion' THEN (w.pk->>'id')::uuid END
+      LEFT JOIN LATERAL (
+        SELECT o.page_from FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+        WHERE io.interpretation_id=t.interpretation_id AND io.evidence_role='supporting' ORDER BY io.ordinal LIMIT 1
+      ) s ON true
+      WHERE t.target_type='assertion' AND t.target_id IN (SELECT assertion_id FROM egne_citationer)
+        AND private.assertion_binding_current(t.id)
+      GROUP BY t.target_id
+    )
+    SELECT CASE
+      WHEN EXISTS (
+        SELECT 1 FROM egne_konklusioner c
+        WHERE (CASE c.target_type WHEN 'fact' THEN EXISTS (SELECT 1 FROM egne_fakta f WHERE f.id=c.target_id)
+          WHEN 'relation' THEN EXISTS (SELECT 1 FROM egne_forhold f WHERE f.id=c.target_id) END) IS NOT TRUE
+      ) THEN 'TILLAEG_KONKLUSION_FREMMED'
+      WHEN EXISTS (SELECT 1 FROM egne_konklusioner WHERE blaastemplet_af IS NOT NULL)
+        THEN 'TILLAEG_KONKLUSION_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM skrevne w
+        WHERE w.tabel NOT IN (SELECT tabel FROM afledte)
+          AND NOT EXISTS (
+            SELECT 1 FROM private.reimport_event e JOIN private.tillaeg_trin() t ON t.trin=e.payload->>'trin'
+            WHERE e.batch_id=w.batch_id AND e.element_id=w.element_id AND e.operation='tillaeg'
+              AND t.trin=(private.tillaeg_element_led(w.element_id))[1] AND w.tabel=ANY(t.tabeller))
+      ) OR EXISTS (
+        SELECT 1 FROM egne_fakta f
+        WHERE f.faktatype='bopæl'
+          OR (f.sted_id IS NOT NULL AND NOT f.sted_id=ANY(v_maal.steder))
+          OR NOT coalesce(f.subjekt_id=ANY(CASE f.subjekt_type
+            WHEN 'person' THEN v_maal.personer||v_nye_personer
+            WHEN 'family' THEN ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.maal->'familier') e)||v_nye_familier
+            WHEN 'estate' THEN v_maal.godser
+            WHEN 'organisation' THEN v_maal.organisationer WHEN 'place' THEN v_maal.steder END),false)
+      -- Visningen er kun kontrolleret for målets personer, så ingen andre må være rørt.
+      ) OR EXISTS (
+        SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+        WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.tabel='person' AND w.op='UPDATE' AND NOT (w.pk->>'id')::bigint=ANY(v_maal.personer||v_nye_personer)
+      -- Et forhold går fra en person i målet til et gods eller en organisation, som står i målet, eller som importen selv har oprettet.
+      ) OR EXISTS (
+        SELECT 1 FROM egne_forhold h
+        WHERE (h.subjekt_type='person' AND h.subjekt_id=ANY(v_maal.personer)) IS NOT TRUE
+          OR (h.objekt_id=ANY(CASE h.objekt_type WHEN 'estate' THEN v_maal.godser WHEN 'organisation' THEN v_maal.organisationer END)
+            OR EXISTS (SELECT 1 FROM nye_maal n WHERE n.tabel=h.objekt_type AND n.id=h.objekt_id)) IS NOT TRUE
+          -- Præcis ét godkendt forhold, med det samme gods eller den samme organisation, blev til rækken, og den har præcis én påstand, som siger det samme, én konklusion og leddets eget citat.
+          OR (SELECT count(*) FROM egne_paastande a WHERE a.target_type='relation' AND a.target_id=h.id)<>1
+          OR (SELECT count(*) FROM led l
+                JOIN egne_paastande a ON a.target_type='relation' AND a.target_id=h.id
+                  AND (a.vaerdi_tekst,a.date_raw,a.date_qualifier) IS NOT DISTINCT FROM (h.rolle,h.periode_raw,h.period_type)
+                JOIN egne_konklusioner k ON k.target_type='relation' AND k.target_id=h.id AND k.valgt_assertion_id=a.id
+                JOIN egne_citationer c ON c.assertion_id=a.id AND to_jsonb(c.id)=l.svar->'citation_id'
+                -- Kvitteringens binding er til netop den påstand og leddets eget forslag, og dens bevis er det godkendte: steder, som de er, og en læst tekst som sum.
+                JOIN private.interpretation_promotion t ON t.id=(l.svar->>'promotion_id')::uuid AND t.target_type='assertion' AND t.target_id=a.id
+                  AND t.evidence=jsonb_build_object('operation','tillaeg','batch_id',l.batch_id,'maal_id',h.objekt_id,'naevnt_som',l.naevnt_som,
+                    'rolle',CASE WHEN l.rolle ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(l.rolle->>'tekst','UTF8')),'hex')) ELSE l.rolle END,
+                    'periode',CASE WHEN l.periode ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(l.periode->>'tekst','UTF8')),'hex')) ELSE l.periode END)
+                JOIN private.interpretation i ON i.id=t.interpretation_id AND i.interpretation_key::text=(private.tillaeg_element_led(l.element_id))[2]
+              WHERE l.svar->'relation_id'=to_jsonb(h.id)
+                AND coalesce(l.maal->'id',(SELECT to_jsonb(n.id) FROM nye_maal n WHERE n.noegle=l.maal->>'ny'))=to_jsonb(h.objekt_id))<>1
+      -- Og den anden vej: hvert godkendt forhold er skrevet.
+      ) OR (SELECT count(*) FROM led)<>(SELECT count(*) FROM egne_forhold) OR EXISTS (
+        SELECT 1 FROM egne_paastande a WHERE a.target_type<>'fact' AND NOT (a.target_type='relation' AND EXISTS (SELECT 1 FROM egne_forhold h WHERE h.id=a.target_id))
+      ) THEN 'TILLAEG_SKRIVNING_UVENTET'
+      -- De nye mål er præcis dem på godkendelsens liste, og hvert har mindst ét af importens forhold.
+      WHEN ARRAY(SELECT n.noegle FROM nye_maal n ORDER BY n.noegle COLLATE "C")
+          IS DISTINCT FROM ARRAY(SELECT x FROM unnest(private.tillaeg_nye_maal(p_import_id)) x ORDER BY x COLLATE "C")
+        OR EXISTS (SELECT 1 FROM nye_maal n WHERE NOT EXISTS (SELECT 1 FROM egne_forhold h WHERE h.objekt_type=n.tabel AND h.objekt_id=n.id))
+        THEN 'TILLAEG_NYE_MAAL_AFVIGER'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_paastande a JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
+        WHERE f.faktatype IN ('vielse','skilsmisse')
+          AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_id IS NOT NULL OR a.objekt_type IS NOT NULL OR a.calendar IS NOT NULL
+               OR (a.date_raw IS NOT NULL AND NOT private.er_kun_dato(a.date_raw)))
+      ) THEN 'TILLAEG_VIELSE_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_citationer c JOIN private.reimport_batch b ON b.id=c.batch_id
+        LEFT JOIN private.reimport_writer_profile p ON (p.source_id,p.profile_id,p.profile_sha256)=(b.source_id,b.profile_id,b.profile_sha256)
+        LEFT JOIN bindinger m ON m.target_id=c.assertion_id LEFT JOIN egne_paastande a ON a.id=c.assertion_id LEFT JOIN forholdscitater x ON x.id=c.id
+        WHERE m.antal IS DISTINCT FROM 1::bigint OR m.side IS NULL OR c.side IS DISTINCT FROM m.side::text
+          OR c.citat_dato IS NOT NULL OR c.kvalitet IS NOT NULL
+          OR c.source_id IS DISTINCT FROM v_import.source_id OR nullif(p.writer_config->>'citation_label_template','') IS NULL
+          -- Et forhold citerer det godkendte udsnit af bogens ord; en oplysning har etiketten med siden.
+          OR c.citat_tekst IS DISTINCT FROM CASE WHEN a.target_type='relation' THEN x.tekst ELSE replace(p.writer_config->>'citation_label_template','{page_from}',m.side::text) END
+      ) THEN 'TILLAEG_CITAT_TEKST'
+      WHEN EXISTS (
+        SELECT 1 FROM egne_paastande a LEFT JOIN public.fact f ON a.target_id=f.id
+        -- Et forholds id siger intet om et faktum med samme id.
+        WHERE a.target_type='fact' AND (f.id IS NULL OR f.faktatype='bopæl' OR NOT (f.id=ANY(v_maal.fakta) OR (f.subjekt_type='person' AND f.subjekt_id=ANY(v_nye_personer))
+          OR (f.subjekt_type='family' AND f.subjekt_id=ANY(v_nye_familier))))
+      ) THEN 'TILLAEG_SKRIVNING_UVENTET'
+    END,
+    (SELECT coalesce(jsonb_object_agg(tabel,n),'{}') FROM (SELECT tabel,count(*) AS n FROM egne GROUP BY tabel) x),
+    ARRAY(
+      SELECT f.subjekt_id FROM egne w
+      JOIN egne_fakta f ON f.id=CASE WHEN w.tabel='fact' THEN (w.pk->>'id')::bigint END
+      JOIN private.reimport_event e ON e.batch_id=w.batch_id AND e.element_id=w.element_id
+      JOIN private.reimport_batch b ON b.id=w.batch_id
+      JOIN private.reimport_authorization a ON a.id=b.authorization_id
+      WHERE f.subjekt_type='person' AND f.faktatype='titel'
+        AND e.operation='tillaeg' AND e.payload->>'trin'='faktum'
+        AND a.authorized_elements->w.element_id->'person_id'=to_jsonb(f.subjekt_id)
+        AND a.authorized_elements->w.element_id->'maa_aendre_visning'='true'::jsonb
+        AND f.id=private.person_visnings_fakt(f.subjekt_id,'titel')
+    ) INTO v_fejl,v_antal,v_titelkort;
+    IF v_fejl IS NOT NULL THEN RAISE EXCEPTION '%',v_fejl; END IF;
+    -- En udgivelse skal altid kunne fortrydes: målet for fortrydelsen skal dække alt, importen har skrevet.
+    PERFORM private.tillaeg_fortryd_maal(p_import_id);
+    v_floruit:=private.tillaeg_floruit_personer(p_import_id);
+    IF v_nye<>'[]' OR v_antal ?| ARRAY['person','family','family_member','person_slaegt_membership','person_lineage_membership'] THEN
+      PERFORM private.tillaeg_nye_kontrol(p_import_id);
+      -- Får en kendts familie en nulevende, tæller familiens årstal ikke længere med i forældrenes viste årsspænd.
+      v_floruit:=v_floruit||ARRAY(SELECT m.person_id FROM jsonb_array_elements(v_nye) n JOIN public.family_member m ON m.family_id=(n#>>'{pk,family_id}')::bigint AND m.rolle='partner'
+        WHERE n->>'tabel'='family_member');
+    END IF;
+  ELSE
+    -- Skrivelistens sletninger i denne transaktion: importens egne personer er væk, og forældrene i en familie, der mistede en ny, får deres årsspænd igen.
+    WITH slettet AS MATERIALIZED (SELECT w.tabel,w.pk FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.begin_xid=v_bevis.xid AND w.op='DELETE' AND w.tabel IN ('person','family_member'))
+    SELECT ARRAY(SELECT (pk->>'id')::bigint FROM slettet WHERE tabel='person'),
+      ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.visning->'floruit') e
+        UNION SELECT m.person_id FROM slettet s JOIN public.family_member m ON s.tabel='family_member' AND m.family_id=(s.pk->>'family_id')::bigint AND m.rolle='partner')
+      INTO v_slettede,v_floruit;
+  END IF;
+
+  v_visning:=private.tillaeg_visning(v_maal.personer||v_nye_personer);
+  FOR r IN
+    SELECT p.key::bigint AS person_id,f.key AS felt,f.value AS foer
+    FROM jsonb_each(v_bevis.visning->'felter') p CROSS JOIN LATERAL jsonb_each_text(p.value) f
+    WHERE f.value IS DISTINCT FROM v_visning->'felter'->p.key->>f.key AND p.key::bigint<>ALL(v_slettede)
+    ORDER BY p.key::bigint,f.key COLLATE "C"
+  LOOP
+    IF NOT (CASE WHEN r.felt='visning_floruit' THEN r.person_id=ANY(v_floruit)
+                WHEN v_bevis.formaal='fortryd' THEN (v_bevis.visning->'egne'->r.person_id::text->r.felt) IS NOT NULL
+                WHEN r.felt='visning_titel' THEN r.person_id=ANY(v_titelkort)
+                ELSE r.foer IN (v_tom,v_blank) END) THEN
+      -- Kun id og feltnavn: feltets indhold kan være om et nulevende menneske.
+      RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
+    END IF;
+    v_aendret:=v_aendret||jsonb_build_array(jsonb_build_object('person_id',r.person_id,'felt',r.felt));
+  END LOOP;
+  -- Visningen er afledt (invariant 4): hvert ændret felt skal være det, konklusionerne giver, og ikke noget, et trin har skrevet selv. Den regnes
+  -- forfra og rulles tilbage, så kontrollen ikke skriver, og kun de ændrede felter sammenlignes: en gammel afvigelse i et andet felt er ikke tillæggets.
+  -- De nye står ikke i kvitteringen, men hvert felt hos dem prøves på samme måde.
+  v_personer:=ARRAY(SELECT (e->>'person_id')::bigint FROM jsonb_array_elements(v_aendret) e UNION SELECT unnest(v_nye_personer) ORDER BY 1);
+  BEGIN
+    PERFORM public.regen_person_visning(p) FROM unnest(v_personer) p;
+    v_afledt:=private.tillaeg_visning(v_personer);
+    RAISE EXCEPTION USING ERRCODE='TV001';
+  EXCEPTION WHEN SQLSTATE 'TV001' THEN NULL;
+  END;
+  FOR r IN SELECT e->>'person_id' AS person_id,e->>'felt' AS felt FROM jsonb_array_elements(v_aendret||(SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',p,'felt',f) ORDER BY p,f),'[]')
+      FROM unnest(v_nye_personer) p CROSS JOIN LATERAL jsonb_object_keys(v_visning->'felter'->p::text) f)) WITH ORDINALITY x(e,nr)
+    WHERE v_afledt#>>ARRAY['felter',e->>'person_id',e->>'felt'] IS DISTINCT FROM v_visning#>>ARRAY['felter',e->>'person_id',e->>'felt'] ORDER BY nr LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
+  END LOOP;
+
+  IF v_bevis.formaal='fortryd' THEN
+    SELECT coalesce(jsonb_object_agg(tabel,n),'{}') INTO v_antal FROM (
+      SELECT w.tabel,count(DISTINCT w.pk) AS n FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.begin_xid=v_bevis.xid AND w.op='DELETE' GROUP BY w.tabel) x;
+  END IF;
+  DELETE FROM private.tillaeg_udgivelse WHERE import_id=p_import_id AND xid=v_bevis.xid;
+  RETURN jsonb_build_object('antal',v_antal,'visning_aendret',v_aendret);
+END $$;
+
+-- De nye trin sidst i listen.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
+  VALUES
+    ('godkendelse',1,'private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']),
+    ('ny_person',2,'private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['person','private.source_persona_identity','private.source_persona_identity_event']),
+    ('person',3,'private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.source_persona_identity','private.source_persona_identity_event']),
+    ('accept',4,'private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.interpretation','private.interpretation_observation']),
+    ('ny_familie',5,'private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['family','family_member']),
+    ('nyt_barn',6,'private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['family_member','person_slaegt_membership','person_lineage_membership']),
+    ('faktum',7,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion']),
+    ('vielse',8,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion']),
+    ('nyt_maal',9,'private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['estate','organisation']),
+    ('forhold',10,'private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['relation','assertion','citation','conclusion','private.interpretation_promotion'])
+$tillaeg_trin$;
+
+REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_kort_tekst_ok(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
+  private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_forhold_felt(jsonb,text),
+  private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Godkendelsen får den valgfrie liste nye_maal.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_godkendelse(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_godkendelse$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_config jsonb:=private.import_tillaeg_config(p_import.id);
+  v_praedikater text[]:=ARRAY(SELECT jsonb_array_elements_text(v_config->'praedikater'));
+  v_nye jsonb;
+  v_batches uuid[];
+  v_pakke text;
+BEGIN
+  IF p_noegle IS DISTINCT FROM p_import.import_key THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_godkendelse g WHERE g.import_id=p_import.id AND g.koersel=p_import.koersel)
+     OR EXISTS (
+       SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+       WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND e.operation='tillaeg'
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+     OR p_payload-ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256','antal','vielser_i_kilden','personer','dispositioner','nye','nye_maal'] IS DISTINCT FROM '{}'
+     OR jsonb_typeof(p_payload->'antal') IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_payload->'personer') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_payload->'dispositioner') IS DISTINCT FROM 'array'
+     OR (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'null'
+         AND (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'number'
+           OR (p_payload->>'vielser_i_kilden' ~ '^[0-9]+$' AND pg_input_is_valid(p_payload->>'vielser_i_kilden','integer')) IS NOT TRUE))
+     OR EXISTS (
+       SELECT 1 FROM unnest(ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256']) k
+       WHERE jsonb_typeof(p_payload->k) IS DISTINCT FROM 'string' OR (p_payload->>k ~ '^[0-9a-f]{64}$') IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  IF NOT (p_payload->'antal' ?& v_praedikater)
+     OR EXISTS (
+       SELECT 1 FROM jsonb_each(p_payload->'antal') e
+       WHERE (e.key=ANY(v_praedikater)) IS NOT TRUE OR jsonb_typeof(e.value) IS DISTINCT FROM 'number'
+          OR (e.value::text ~ '^[0-9]+$' AND pg_input_is_valid(e.value::text,'integer')) IS NOT TRUE
+     )
+     OR EXISTS (
+       SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+       WHERE jsonb_typeof(p) IS DISTINCT FROM 'object'
+         OR CASE WHEN jsonb_typeof(p)='object' THEN p-ARRAY['persona_key','person_id'] IS DISTINCT FROM '{}' ELSE true END
+         OR jsonb_typeof(p->'persona_key') IS DISTINCT FROM 'string' OR btrim(p->>'persona_key')=''
+         OR jsonb_typeof(p->'person_id') IS DISTINCT FROM 'number'
+         OR (p->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p->>'person_id','bigint')) IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  -- Listen er valgfri. Uden den er alt nedenfor, som det var i kernen.
+  v_nye:=CASE WHEN p_payload ? 'nye' THEN p_payload->'nye' ELSE '[]' END;
+  IF NOT private.tillaeg_nye_ok(v_nye) THEN RAISE EXCEPTION 'TILLAEG_NY_PAYLOAD_UGYLDIG'; END IF;
+  -- De nye godser og organisationer, også en valgfri liste: nøglen for hver (private.tillaeg_maal_noegle), aldrig navnet.
+  IF p_payload ? 'nye_maal' THEN
+    IF jsonb_typeof(p_payload->'nye_maal')<>'array' THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'nye_maal') m WHERE jsonb_typeof(m)<>'string' OR m#>>'{}' !~ '^[0-9a-f]{64}$')
+       OR (SELECT count(*)<>count(DISTINCT m) FROM jsonb_array_elements(p_payload->'nye_maal') m) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  END IF;
+  IF p_payload->>'ark_sha256' IS DISTINCT FROM v_bevis.ark_sha256
+     OR p_payload->>'tilstand_sha256' IS DISTINCT FROM v_bevis.tilstand->>'samlet' THEN
+    RAISE EXCEPTION 'TILLAEG_GODKENDELSE_AFVIGER';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'personer'||v_nye) p
+    WHERE NOT EXISTS (SELECT 1 FROM private.source_persona s WHERE s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key')
+  ) THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      GROUP BY GROUPING SETS ((p->>'persona_key'),((p->>'person_id')::bigint)) HAVING count(*)>1)
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer'||v_nye) p GROUP BY p->>'persona_key' HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT';
+  END IF;
+  -- Dispositionens fremmednøgle må kun nå personer, som låsekaldet allerede har låst.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+     WHERE (v_bevis.maal->'personer' @> jsonb_build_array(p->'person_id')) IS NOT TRUE) THEN
+    RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL';
+  END IF;
+  -- Kernens krav 11: den, en ny person er genkendt på, skal selv stå i målet, så summen ser, om hun er ændret siden arket. Det gælder også familierne.
+  IF EXISTS (
+    SELECT 1 FROM (SELECT 'personer' AS liste,jsonb_path_query(v_nye,'$[*].foraeldre.personer[*].person_id') AS id
+      UNION ALL SELECT 'personer',jsonb_path_query(v_nye,'$[*].familie.med.person_id')
+      UNION ALL SELECT 'familier',jsonb_path_query(v_nye,'$[*].foraeldre.family_id')
+      UNION ALL SELECT 'familier',jsonb_path_query(v_nye,'$[*].familie.enlige[*]')) k
+    WHERE k.id<>'null' AND (v_bevis.maal->k.liste @> jsonb_build_array(k.id)) IS NOT TRUE
+  ) THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+  -- Kortet må ikke modsige en kobling, der allerede er godkendt. Persontrinnet prøver det også, men en bundet persona behøver ikke det trin.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      JOIN private.source_persona s ON s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key'
+      JOIN private.source_persona_identity i ON i.source_persona_id=s.id AND i.decision_status='accepted'
+     WHERE i.canonical_person_id IS DISTINCT FROM (p->>'person_id')::bigint) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER';
+  END IF;
+
+  IF v_nye<>'[]' AND v_config->>'bogtekst' IS DISTINCT FROM 'ny' THEN RAISE EXCEPTION 'TILLAEG_NY_BOGTEKST'; END IF;
+  -- Et bånd mellem to, vi har, er redaktørens: uden deres familie ville barnets kort skabe det.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_nye) n WHERE n#>'{foraeldre,family_id}'='null'
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(n#>'{foraeldre,personer}') h WHERE h ? 'persona_key')) THEN
+    RAISE EXCEPTION 'TILLAEG_NY_BAAND_KENDTE';
+  END IF;
+  -- Et bånd går begge veje: er begge ægtefæller nye, står ægteskabet kun på det ene kort. b er NULL for en kendt, og en kendt står i målet (ovenfor).
+  IF EXISTS (
+    WITH RECURSIVE baand AS MATERIALIZED (
+      SELECT n->>'persona_key' AS a,h->>'persona_key' AS b
+      FROM jsonb_array_elements(v_nye) n CROSS JOIN LATERAL (
+        SELECT jsonb_path_query(n,'$.foraeldre.personer[*]') AS h UNION ALL SELECT jsonb_path_query(n,'$.familie.med')) x
+    ), naaet AS (
+      SELECT a AS noegle FROM baand WHERE b IS NULL
+      UNION
+      SELECT CASE WHEN k.a=i.noegle THEN k.b ELSE k.a END FROM naaet i JOIN baand k ON k.b IS NOT NULL AND i.noegle IN (k.a,k.b)
+    )
+    SELECT 1 FROM jsonb_array_elements(v_nye) n WHERE NOT EXISTS (SELECT 1 FROM naaet i WHERE i.noegle=n->>'persona_key')
+  ) THEN RAISE EXCEPTION 'TILLAEG_NY_LOES'; END IF;
+
+  IF v_config->>'bogtekst'='ny' THEN
+    SELECT array_agg(b.id ORDER BY b.id),private.reimport_canonical_json_sha256(jsonb_agg(b.manifest_sha256 ORDER BY b.manifest_sha256 COLLATE "C"))
+      INTO v_batches,v_pakke
+    FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+    -- Intet kørselsfilter: forslagene overlever en fortrydelse og er også grundlaget i en ny kørsel (som den almindelige godkendelse).
+    WHERE c.import_id=p_import.id AND c.import_finaliseret
+      AND c.begin_xid IS DISTINCT FROM v_bevis.xid AND b.source_id=p_import.source_id AND b.status='finalized'
+      AND b.expected_counts ? 'interpretation_proposals';
+  ELSE
+    SELECT g.s3_batch_ids,g.s3_pakke_sha256 INTO v_batches,v_pakke
+    FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    WHERE i.import_key=v_config->>'grundlag' AND i.source_id=p_import.source_id;
+  END IF;
+  IF coalesce(cardinality(v_batches),0)=0 THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_S3_BATCHSAET'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE jsonb_typeof(d) IS DISTINCT FROM 'object'
+       OR CASE WHEN jsonb_typeof(d)='object' THEN d-ARRAY['noegle','praedikat','grund'] IS DISTINCT FROM '{}' ELSE true END
+       OR jsonb_typeof(d->'noegle') IS DISTINCT FROM 'string'
+       OR (d->>'noegle' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}#[0-9a-f]{64}$') IS NOT TRUE
+       OR (d->>'praedikat'=ANY(v_praedikater)) IS NOT TRUE
+       OR NOT EXISTS (SELECT 1 FROM private.tillaeg_grunde() g WHERE g.grund=d->>'grund')
+  ) OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d GROUP BY d->>'noegle' HAVING count(*)>1
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+  IF EXISTS (
+    WITH forslag AS MATERIALIZED (
+      SELECT f.interpretation_key,f.predicate,private.import_vielse_noegle(f.id) AS noegle
+      FROM private.tillaeg_forslag(p_import.source_id,v_batches) f WHERE f.predicate=ANY(v_praedikater)
+    )
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE NOT EXISTS (SELECT 1 FROM forslag f WHERE f.interpretation_key=split_part(d->>'noegle','#',1)::uuid
+        AND f.predicate=d->>'praedikat' AND f.noegle=d->>'noegle')
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+  -- Kernens krav 10: søg igen, nu under låsen på change_set, som enhver redaktørs skrivning skal igennem. Ét kald for alle nye, for det læser alle navne. Er en
+  -- kandidat kommet til eller forsvundet siden arket, har et menneske ikke set det rigtige kort.
+  IF v_nye<>'[]' AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_nye) n
+    LEFT JOIN private.tillaeg_kandidat_summer(p_import.id,(SELECT jsonb_agg(x-'kandidater_sha256') FROM jsonb_array_elements(v_nye) x)) s ON s.persona_key=n->>'persona_key'
+    WHERE s.kandidater_sha256 IS DISTINCT FROM n->>'kandidater_sha256'
+  ) THEN RAISE EXCEPTION 'TILLAEG_NY_DUBLET'; END IF;
+
+  INSERT INTO private.creation_import_godkendelse(
+    import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256,ark_sha256,tilstand_sha256)
+  VALUES (p_import.id,p_import.koersel,v_pakke,p_payload->>'afgoerelse_sha256',v_batches,
+    private.reimport_canonical_json_sha256(p_payload),v_bevis.ark_sha256,v_bevis.tilstand->>'samlet');
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT p_import.id,p_import.koersel,'identitet',p->>'persona_key','{"grundlag":"kendt_person"}',(p->>'person_id')::bigint,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'personer') p
+  UNION ALL
+  SELECT p_import.id,p_import.koersel,'identitet',n->>'persona_key',n-'persona_key'||'{"grundlag":"ny_person"}',NULL,v_pakke,auth.uid()
+  FROM jsonb_array_elements(v_nye) n
+  UNION ALL
+  SELECT p_import.id,p_import.koersel,'forslag',d->>'noegle',jsonb_build_object('praedikat',d->>'praedikat','grund',d->>'grund'),NULL,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'dispositioner') d;
+  RETURN jsonb_build_object('status','skrevet','personer',jsonb_array_length(p_payload->'personer'),
+    'dispositioner',jsonb_array_length(p_payload->'dispositioner'),'afgoerelse_sha256',p_payload->>'afgoerelse_sha256')
+    ||CASE WHEN p_payload ? 'nye_maal' THEN jsonb_build_object('nye_maal',jsonb_array_length(p_payload->'nye_maal')) ELSE '{}' END;
+END $tillaeg_trin_godkendelse$;
+
+-- Kvitteringernes nye ord.
+CREATE OR REPLACE FUNCTION private.tillaeg_kvittering_ord()
+RETURNS TABLE(ord text) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_kvittering_ord$
+  SELECT unnest(ARRAY['status','trin','version','antal','tabel','felt','noegle','udfald','identitet',
+    'person_id','family_id','maal_id','fact_id','assertion_id','conclusion_id','citation_id','relation_id','sted_id','promotion_id','interpretation_id','batch_id','godkendelse_id',
+    'source_persona_id','import_key','persona_key','interpretation_key','value_sha256','ark_sha256','afgoerelse_sha256','tilstand_sha256',
+    'visning_aendret','vielser_i_kilden','personer','dispositioner','nye_maal','forhold',
+    'skrevet','genbrugt','oprettet','findes','accepteret','nyt','paastand'])
+  UNION SELECT k.tabel FROM private.creation_import_tabelklasse() k
+  UNION SELECT p.praedikat FROM private.tillaeg_praedikater() p
+  UNION SELECT c.kolonne FROM private.creation_import_projektion() c WHERE c.tabel='person'
+$tillaeg_kvittering_ord$;
+
+-- Et gods og et forhold til et gods er låst for redaktøren, mens importen, der skrev dem, kan fortrydes (ESTATE_IMPORT_AABEN).
+CREATE OR REPLACE FUNCTION public.red_saet_estate(p_estate_id bigint, p_navn text, p_slags text,
+  p_forventet_navn text DEFAULT NULL, p_forventet_slags text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $saet_estate$
+DECLARE v_navn text := btrim(p_navn); v_slags text := nullif(btrim(p_slags), ''); v_gammelt text; v_gammel_slags text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF nullif(v_navn, '') IS NULL THEN
+    RAISE EXCEPTION 'ESTATE_NAVN_TOMT: et gods skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  SELECT e.navn, e.slags INTO v_gammelt, v_gammel_slags FROM estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF p_forventet_navn IS NULL AND p_forventet_slags IS NOT NULL THEN
+    RAISE EXCEPTION 'GODS_FORVENTNING_MODSTRIDENDE: forventet slags kræver forventet navn' USING ERRCODE = '22023';
+  END IF;
+  IF p_forventet_navn IS NOT NULL
+     AND (btrim(p_forventet_navn) IS DISTINCT FROM btrim(v_gammelt)
+          OR nullif(btrim(p_forventet_slags), '') IS DISTINCT FROM nullif(btrim(v_gammel_slags), '')) THEN
+    RAISE EXCEPTION 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
+  END IF;
+  -- Sammenlign og citér uden mellemrum i enderne: et gammelt navn med mellemrum til sidst er ingen omdøbning.
+  v_gammelt := btrim(v_gammelt);
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_estate_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; ret det i stedet', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_navn IS NOT DISTINCT FROM v_gammelt AND v_slags IS NOT DISTINCT FROM v_gammel_slags THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  -- #883: én rettet art ville lukke fristen og dermed spærre fortrydelsen af hele importen.
+  IF private.kortred_7b_aaben('estate', p_estate_id) THEN
+    RAISE EXCEPTION 'ESTATE_IMPORT_AABEN: godset er oprettet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet' USING ERRCODE = '55000';
+  END IF;
+  PERFORM begin_change_set('red_saet_estate',
+    format('Rettede gods %s: »%s« (%s) → »%s« (%s)', p_estate_id, v_gammelt, coalesce(v_gammel_slags,'art ukendt'),
+           v_navn, coalesce(v_slags,'art ukendt')), 'estate', p_estate_id);
+  IF v_navn IS DISTINCT FROM v_gammelt AND nullif(v_gammelt, '') IS NOT NULL THEN
+    UPDATE citation c SET citat_tekst = v_gammelt
+      FROM relation r, assertion a
+     WHERE r.objekt_type = 'estate' AND r.objekt_id = p_estate_id AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer')
+       AND a.target_type = 'relation' AND a.target_id = r.id
+       AND c.assertion_id = a.id AND c.citat_tekst IS NULL;
+  END IF;
+  UPDATE estate SET navn = v_navn, slags = v_slags WHERE id = p_estate_id;
+END
+$saet_estate$;
+CREATE OR REPLACE FUNCTION public.red_flyt_estate_relation(p_relation_id bigint, p_til_estate bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $flyt_estate_relation$
+DECLARE v_rolle text; v_type text; v_fra bigint; v_fra_navn text; v_r relation;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT r.rolle, r.objekt_type, r.objekt_id INTO v_rolle, v_type, v_fra FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_type IS DISTINCT FROM 'estate' OR v_rolle IS NULL OR v_rolle NOT IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet') THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_ROLLE: kun gods-forhold og billeder af et gods kan flyttes (relation % er % → %)',
+      p_relation_id, v_rolle, v_type USING ERRCODE = '23514';
+  END IF;
+  -- Godsernes rækker først (i id-orden), så relationen; relationstriggerne låser person/media til sidst.
+  PERFORM 1 FROM estate e WHERE e.id IN (v_fra, p_til_estate) ORDER BY e.id FOR SHARE;
+  IF p_til_estate IS NULL OR NOT EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate) THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_til_estate USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR NO KEY UPDATE;
+  IF NOT FOUND OR v_r.objekt_type IS DISTINCT FROM 'estate' OR v_r.objekt_id IS DISTINCT FROM v_fra
+     OR v_r.rolle IS DISTINCT FROM v_rolle THEN
+    RAISE EXCEPTION 'ESTATE_FLYT_SAMTIDIG: relation % blev ændret undervejs; prøv igen', p_relation_id
+      USING ERRCODE = '40001';
+  END IF;
+  IF v_fra = p_til_estate THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_til_estate AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke modtage ejerforhold eller billeder', p_til_estate
+      USING ERRCODE = '23514';
+  END IF;
+  -- #883: som red_saet_estate. Kun importens eget forhold er låst; redaktørens kan flyttes, også væk fra et nyt gods.
+  IF private.kortred_7b_aaben('relation', p_relation_id) THEN
+    RAISE EXCEPTION 'ESTATE_IMPORT_AABEN: forholdet til godset er skrevet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet' USING ERRCODE = '55000';
+  END IF;
+  PERFORM begin_change_set('red_flyt_estate_relation',
+    format('Flyttede %s-relation %s fra gods %s til gods %s', v_rolle, p_relation_id, v_fra, p_til_estate),
+    'estate', p_til_estate);
+  IF v_rolle IN ('ejer','medejer','panthaver','forpagter','lejer') THEN
+    SELECT btrim(e.navn) INTO v_fra_navn FROM estate e WHERE e.id = v_fra;
+    IF nullif(v_fra_navn, '') IS NOT NULL THEN
+      UPDATE citation c SET citat_tekst = v_fra_navn
+        FROM assertion a
+       WHERE a.target_type = 'relation' AND a.target_id = p_relation_id
+         AND c.assertion_id = a.id AND c.citat_tekst IS NULL;
+    END IF;
+  END IF;
+  UPDATE relation SET objekt_id = p_til_estate WHERE id = p_relation_id;
+END
+$flyt_estate_relation$;
+CREATE OR REPLACE FUNCTION public.red_sammenlaeg_estate(p_fra bigint, p_til bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $sammenlaeg_estate$
+DECLARE v_fundet int := 0; v_fra_navn text; v_til_navn text; v_hvad text; v_rel record;
+        v_ejer int := 0; v_afb int := 0; v_hu int := 0; v_n int;
+        v_fra_sted bigint; v_til_sted bigint; v_sted text; v_fra_gs bigint; v_til_gs bigint; v_gs text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM private.steder_isolation_vagt('red_sammenlaeg_estate');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  -- Strukturlåsen før godsrækkerne (Codex-review PR 1): red_sammenlaeg_sted låser kildestedets godser i id-orden, og
+  -- omskrivningen af hører_under nedenfor låser et tredje gods FOR SHARE uden for id-orden; uden den fælles lås gav de
+  -- to sammenlægninger baglås (40P01).
+  PERFORM private.steder_struktur_laas();
+  IF p_fra = p_til THEN
+    RAISE EXCEPTION 'ESTATE_RELATION_SELV: gods % kan ikke lægges sammen i sig selv', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF p_fra < p_til THEN
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_fra_navn, v_fra_sted, v_fra_gs FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_til_navn, v_til_sted, v_til_gs FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  ELSE
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_til_navn, v_til_sted, v_til_gs FROM estate e WHERE e.id = p_til FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+    SELECT e.navn, e.sted_id, e.godssted_id INTO v_fra_navn, v_fra_sted, v_fra_gs FROM estate e WHERE e.id = p_fra FOR NO KEY UPDATE;
+    IF FOUND THEN v_fundet := v_fundet + 1; END IF;
+  END IF;
+  IF v_fundet <> 2 THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % eller gods % findes ikke', p_fra, p_til USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id IN (p_fra, p_til) AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % eller gods % er markeret »ikke et gods« og kan ikke lægges sammen', p_fra, p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er allerede lagt sammen med et andet gods', p_fra USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_til AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; læg sammen i det', p_til
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_SAMMENLAGT_KAEDE: andre godser er lagt sammen i gods %, så det kan ikke selv lægges sammen', p_fra
+      USING ERRCODE = '23514';
+  END IF;
+  -- #883: som red_saet_estate. Et andet gods må gerne lægges ind i et nyt; har det selv et forhold fra importen, afviser red_flyt_estate_relation.
+  IF private.kortred_7b_aaben('estate', p_fra) THEN
+    RAISE EXCEPTION 'ESTATE_IMPORT_AABEN: godset, der lægges væk, er oprettet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet'
+      USING ERRCODE = '55000';
+  END IF;
+  -- Andre koblinger end dem, der flyttes (hver med sin typekolonne: et id alene kan være en anden entitets).
+  v_hvad := CASE
+    WHEN EXISTS (SELECT 1 FROM narrative x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et narrativ'
+    WHEN EXISTS (SELECT 1 FROM fact x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'et faktum'
+    WHEN EXISTS (SELECT 1 FROM note x WHERE x.target_type = 'estate' AND x.target_id = p_fra) THEN 'en note'
+    WHEN EXISTS (SELECT 1 FROM entity_description x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en beskrivelse'
+    WHEN EXISTS (SELECT 1 FROM text_mention x WHERE x.maal_type = 'estate' AND x.maal_id = p_fra) THEN 'en tekstomtale'
+    WHEN EXISTS (SELECT 1 FROM story x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en fortælling'
+    WHEN EXISTS (SELECT 1 FROM haendelse x WHERE x.subjekt_type = 'estate' AND x.subjekt_id = p_fra) THEN 'en hændelse'
+    WHEN EXISTS (SELECT 1 FROM relation r
+                  WHERE ((r.subjekt_type = 'estate' AND r.subjekt_id = p_fra) OR (r.objekt_type = 'estate' AND r.objekt_id = p_fra))
+                    AND NOT (r.rolle = 'hører_under'
+                             OR (r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet') AND r.objekt_type = 'estate' AND r.objekt_id = p_fra
+                                 AND r.subjekt_type IS DISTINCT FROM 'estate'))) THEN 'en anden relation'
+  END;
+  IF v_hvad IS NOT NULL THEN
+    RAISE EXCEPTION 'ESTATE_HAR_ANDRE_KOBLINGER: gods % har %, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først',
+      p_fra, v_hvad USING ERRCODE = '23514';
+  END IF;
+  -- En hører_under direkte mellem de to ville efter omskrivningen pege fra det overlevende gods til sig selv.
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.rolle = 'hører_under' AND r.subjekt_type = 'estate' AND r.objekt_type = 'estate'
+                AND ((r.subjekt_id = p_fra AND r.objekt_id = p_til) OR (r.subjekt_id = p_til AND r.objekt_id = p_fra))) THEN
+    RAISE EXCEPTION 'ESTATE_HOERER_UNDER_INDBYRDES: gods % og gods % hører under hinanden; er relationen tilføjet af redaktionen, fortryd dens oprettelse under Historik, før de lægges sammen',
+      p_fra, p_til USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM relation a JOIN relation b
+                ON b.subjekt_type = a.subjekt_type AND b.subjekt_id = a.subjekt_id
+               AND b.objekt_type = 'estate' AND b.objekt_id = p_til AND b.rolle = 'afbildet'
+              WHERE a.objekt_type = 'estate' AND a.objekt_id = p_fra AND a.rolle = 'afbildet') THEN
+    RAISE EXCEPTION 'ESTATE_BILLEDE_PAA_BEGGE: samme billede er på gods % og gods %; fjern det ene først', p_fra, p_til
+      USING ERRCODE = '23505';
+  END IF;
+  -- 7b (Codex-review PR 1): overtager målet kildens godssted, skrives målets række, og en ny henvisning til godsstedet
+  -- opstår; ingen af dem må ligge i et åbent 7b-vindue.
+  IF v_fra_gs IS NOT NULL AND v_til_gs IS NULL THEN
+    IF private.kortred_7b_aaben('estate', p_til) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: estate % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_til USING ERRCODE = '55000';
+    END IF;
+    IF private.kortred_7b_aaben('place', v_fra_gs) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: place % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_fra_gs USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  -- Samme for stedet (sted_id), når målet overtager kildens.
+  IF v_fra_sted IS NOT NULL AND v_til_sted IS NULL THEN
+    IF private.kortred_7b_aaben('estate', p_til) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: estate % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_til USING ERRCODE = '55000';
+    END IF;
+    IF private.kortred_7b_aaben('place', v_fra_sted) THEN
+      RAISE EXCEPTION 'PLACE_7B_LAAST: place % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_fra_sted USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  PERFORM begin_change_set('red_sammenlaeg_estate',
+    format('Lagde gods %s »%s« sammen i gods %s »%s«', p_fra, v_fra_navn, p_til, v_til_navn), 'estate', p_til);
+  FOR v_rel IN SELECT r.id, r.rolle FROM relation r
+                WHERE r.objekt_type = 'estate' AND r.objekt_id = p_fra
+                  AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer','afbildet') ORDER BY r.id LOOP
+    PERFORM red_flyt_estate_relation(v_rel.id, p_til);
+    IF v_rel.rolle = 'afbildet' THEN v_afb := v_afb + 1; ELSE v_ejer := v_ejer + 1; END IF;
+  END LOOP;
+  UPDATE relation SET subjekt_id = p_til WHERE subjekt_type = 'estate' AND subjekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_n;
+  UPDATE relation SET objekt_id = p_til WHERE objekt_type = 'estate' AND objekt_id = p_fra AND rolle = 'hører_under';
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_hu := v_hu + v_n;
+  -- Stedet: det beholdte gods overtager det sammenlagtes sted, hvis det selv mangler et; ellers beholdes dets eget
+  -- (er de forskellige, meldes »konflikt«). Ændringen står i samme ændringssæt og fortrydes med det.
+  v_sted := CASE WHEN v_fra_sted IS NULL THEN CASE WHEN v_til_sted IS NULL THEN 'ingen' ELSE 'beholdt' END
+                 WHEN v_til_sted IS NULL THEN 'overtaget'
+                 WHEN v_til_sted = v_fra_sted THEN 'beholdt'
+                 ELSE 'konflikt' END;
+  IF v_sted = 'overtaget' THEN
+    UPDATE estate SET sted_id = v_fra_sted WHERE id = p_til;
+  END IF;
+  -- Godsstedet efter samme regel (trg_estate_godssted gælder for overtagelsen).
+  IF v_fra_gs IS NOT NULL THEN
+    v_gs := CASE WHEN v_til_gs IS NULL THEN 'overtaget' WHEN v_til_gs = v_fra_gs THEN 'beholdt' ELSE 'konflikt' END;
+    IF v_gs = 'overtaget' THEN
+      UPDATE estate SET godssted_id = v_fra_gs WHERE id = p_til;
+    END IF;
+  END IF;
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+    VALUES ('estate', p_fra, 'estate', p_til, 'sammenlagt_i');
+  RETURN jsonb_build_object('flyttet_ejer', v_ejer, 'flyttet_afbildet', v_afb, 'flyttet_hoerer_under', v_hu, 'sted', v_sted)
+    || CASE WHEN v_gs IS NULL THEN '{}'::jsonb
+            WHEN v_gs = 'konflikt' THEN jsonb_build_object('godssted', v_gs, 'godssted_fra', v_fra_gs)
+            ELSE jsonb_build_object('godssted', v_gs) END;
+END
+$sammenlaeg_estate$;
+
+-- Herfra låses der.
+DO $tillaeg_l3_check$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_promotion_rule'::regclass
+                  AND conname='interpretation_promotion_rule_mode_check' AND strpos(pg_get_constraintdef(oid),'''structural_relation''')>0) THEN
+    ALTER TABLE private.interpretation_promotion_rule DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_mode_check,
+      ADD CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
+    (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
+       AND expected_fact_type IS NOT NULL
+       -- #883: tekst_dato = bogens ord i vaerdi_tekst, læste grænser i date_min/date_max og intet i date_raw.
+       AND ((expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv','dekoration') AND value_kind IN ('text','date_raw'))
+         OR (expected_fact_type IN ('floruit','dåb','begravelse') AND value_kind='tekst_dato')))
+    OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
+       AND expected_fact_type IS NULL AND value_kind='relation')
+    -- #883: en vielse eller skilsmisse på en familie; skrives kun af tillægskernen.
+    OR (rule_mode='family_event' AND interpretation_kind='event' AND target_type='assertion'
+       AND expected_fact_type IS NOT NULL
+       AND expected_fact_type IN ('vielse','skilsmisse') AND value_kind='date_span')
+    -- #883: et gods eller et embede; bindingen peger på påstanden på et forhold. Skrives kun af tillægskernen.
+    OR (rule_mode='structural_relation' AND interpretation_kind IN ('property','event') AND target_type='assertion'
+       AND expected_fact_type IS NULL AND value_kind IN ('forhold_gods','forhold_embede')));
+  END IF;
+END $tillaeg_l3_check$;
+INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES
+  ('person-estate-v1','person.estate'),
+  ('event-acquisition-v1','event.acquisition'),
+  ('event-appointment-v1','event.appointment'),
+  ('person-office-v1','person.office'),
+  ('person-court-office-v1','person.court_office'),
+  ('person-rank-v1','person.rank'),
+  ('person-military-service-v1','person.military_service')
+ON CONFLICT DO NOTHING;
+INSERT INTO private.interpretation_promotion_rule(
+  rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+  value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+) VALUES
+  ('person-estate-v1',1,'person.estate','property','assertion',NULL,'forhold_gods',true,false,false,'active','structural_relation'),
+  ('event-acquisition-v1',1,'event.acquisition','event','assertion',NULL,'forhold_gods',true,false,false,'active','structural_relation'),
+  ('event-appointment-v1',1,'event.appointment','event','assertion',NULL,'forhold_embede',true,false,false,'active','structural_relation'),
+  ('person-office-v1',1,'person.office','property','assertion',NULL,'forhold_embede',true,false,false,'active','structural_relation'),
+  ('person-court-office-v1',1,'person.court_office','property','assertion',NULL,'forhold_embede',true,false,false,'active','structural_relation'),
+  ('person-rank-v1',1,'person.rank','property','assertion',NULL,'forhold_embede',true,false,false,'active','structural_relation'),
+  ('person-military-service-v1',1,'person.military_service','property','assertion',NULL,'forhold_embede',true,false,false,'active','structural_relation')
+ON CONFLICT DO NOTHING;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END tillaeg-l3

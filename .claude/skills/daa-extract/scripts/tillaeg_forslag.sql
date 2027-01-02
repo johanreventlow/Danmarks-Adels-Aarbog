@@ -19,7 +19,7 @@ bindinger AS (SELECT p.id,p.target_id,(SELECT coalesce(jsonb_agg(jsonb_build_obj
     JOIN private.creation_import_write w ON w.import_id=g.id AND w.tabel='private.interpretation_promotion' AND w.op='INSERT'
     JOIN private.interpretation_promotion p ON p.id=(w.pk->>'id')::uuid AND p.target_type='family' AND p.target_id IN (SELECT id FROM familier)
     JOIN private.interpretation q ON q.id=p.interpretation_id AND q.predicate='relation.marriage')
-SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
+SELECT (jsonb_build_object('schema_version','tillaeg-forslag-v1',
   'import',jsonb_build_object('id',i.id,'import_key',i.import_key,'status',i.status,'koersel',i.koersel,'source_id',i.source_id,'profiler',i.profiles,
     -- Arket, importen er godkendt med: en fortrydelse skal bygges af det samme. Null, når intet er godkendt endnu.
     'ark_sha256',(SELECT g.ark_sha256 FROM private.creation_import_godkendelse g WHERE g.import_id=i.id AND g.koersel=i.koersel),
@@ -50,5 +50,10 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
     'familier',ARRAY(SELECT id FROM familier WHERE public.entitet_offentlig('family',id) ORDER BY 1),
     -- Familier, som tællingens kald af public_person_kreds når: en part, eller et barn i målet, må ses. Tællingen tager altid en nævnt families parter med.
     'kredse',ARRAY(SELECT id FROM familier f WHERE EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND public.person_offentlig(m.person_id)
-      AND (m.rolle='partner' OR (m.rolle='barn' AND m.person_id IN (SELECT id FROM personer)))) ORDER BY 1)))::text AS svar
+      AND (m.rolle='partner' OR (m.rolle='barn' AND m.person_id IN (SELECT id FROM personer)))) ORDER BY 1)))
+  -- Godser og embeder (7b L3): kun når importen har et prædikat med en regel for forhold, så alle andre importers svar er uændret.
+  ||(SELECT CASE WHEN count(*)>0 THEN jsonb_build_object('forholdsregler',jsonb_object_agg(r.predicate,
+      jsonb_build_object('regel',r.rule_key,'art',CASE r.value_kind WHEN 'forhold_gods' THEN 'gods' ELSE 'organisation' END))) ELSE '{}' END
+    FROM private.interpretation_promotion_rule_current r
+    WHERE r.status='active' AND r.rule_mode='structural_relation' AND r.target_type='assertion' AND i.config->'praedikater' ? r.predicate))::text AS svar
 FROM i

@@ -1,0 +1,44 @@
+{
+  "navne": [
+    {"navn": "Prøvelund", "form": "prøvelund"},
+    {"navn": "PRØVELUND", "form": "prøvelund"},
+    {"navn": "ÆRØ ÅSGÅRD", "form": "ærø åsgård"},
+    {"navn": "Ærø Åsgård", "form": "ærø åsgård"},
+    {"navn": "Kvisteby (Skyggeslette)", "form": "kvisteby skyggeslette"},
+    {"navn": "Kvisteby(Skyggeslette)", "form": "kvisteby skyggeslette"},
+    {"navn": "(Skyggeslette) Kvisteby", "form": "skyggeslette kvisteby"},
+    {"navn": "Prøve\u00adlund", "form": "prøvelund"},
+    {"navn": "  Store \t Prøvelund\u00a0 og\u2009Lilleborg\n", "form": "store prøvelund og lilleborg"},
+    {"navn": "A\u030asga\u030ard", "form": "åsgård"},
+    {"navn": "A\u00ad\u030asgård", "form": "åsgård"},
+    {"navn": "ÉCOLE Ügelse ÑÖ", "form": "école ügelse ñö"},
+    {"navn": "Prøve-Lund, 2. Regiment", "form": "prøve-lund, 2. regiment"},
+    {"navn": "Aasgaard", "form": "aasgaard"},
+    {"navn": "Prøve\u200blund\ufeff", "form": "prøvelund"},
+    {"navn": "Store\u2009\u200ePrøvelund\u2060", "form": "store prøvelund"},
+    {"navn": "()", "form": ""},
+    {"navn": "", "form": ""}
+  ],
+  "skrives": [
+    {"navn": "Prøvelund", "ok": true},
+    {"navn": "Store Prøvelund (Ny), 2. Gaard", "ok": true},
+    {"navn": "Prøve–Lund", "ok": true},
+    {"navn": "ÆÅ", "ok": true},
+    {"navn": "", "ok": false},
+    {"navn": "\u00b2", "ok": false},
+    {"navn": "(\u00bd)", "ok": false},
+    {"navn": "\u00d7\u00f7", "ok": false},
+    {"navn": "\u0301", "ok": false},
+    {"navn": "(–)", "ok": false},
+    {"navn": " Prøvelund", "ok": false},
+    {"navn": "Prøvelund ", "ok": false},
+    {"navn": "Store  Prøvelund", "ok": false},
+    {"navn": "A\u030asgård", "ok": false},
+    {"navn": "Prøvel██", "ok": false}
+  ],
+  "noegler": [
+    {"art": "gods", "navn": "PRØVE\u00adLUND (Ny)", "noegle": "1cf084ce981b3247e62bb0dfdf0a5175e65ce765a4e1778ae215865c407882b6"},
+    {"art": "gods", "navn": "Prøvelund  Ny", "noegle": "1cf084ce981b3247e62bb0dfdf0a5175e65ce765a4e1778ae215865c407882b6"},
+    {"art": "organisation", "navn": "Prøvelund Ny", "noegle": "e63b98678aaf7d23b37b20842de7b0f4357ed40b0c230956416fadaa3e29cb15"}
+  ]
+}

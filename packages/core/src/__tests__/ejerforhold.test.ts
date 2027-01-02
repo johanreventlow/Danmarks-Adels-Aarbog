@@ -39,6 +39,10 @@ describe('godsFejlTekst', () => {
     expect(godsFejlTekst('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
       .toBe('Godset er ændret af en anden, siden du åbnede det.');
   });
+  it('et gods fra en import, der stadig kan fortrydes (#883)', () => {
+    expect(godsFejlTekst('ESTATE_IMPORT_AABEN: godset er oprettet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet'))
+      .toBe('Godset er oprettet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet.');
+  });
   it('programmeringsfejl i klienten oversættes ikke', () => {
     expect(godsFejlTekst('STED_FORVENTNING_MODSTRIDENDE: x')).toBeNull();
     expect(godsFejlTekst('GODS_FORVENTNING_MODSTRIDENDE: x')).toBeNull();

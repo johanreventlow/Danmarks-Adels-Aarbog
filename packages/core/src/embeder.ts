@@ -2,7 +2,7 @@
 // redaktionens side bygger på samme regel; redaktionen får rækkerne med relationens id med. godsLinjer bruges kun af
 // redaktionen.
 import { embedeEtiket } from './embedeEtiket';
-import { embedeAarTaeller } from './embedeOrden';
+import { embedeNoegleTaeller } from './embedeOrden';
 import { erBesiddelse } from './estates';
 
 export type EmbedeRaekke = { relationId: string | null; personId: string; rolle: string | null; organisation: string | null;
@@ -19,24 +19,24 @@ export function embedeLabel(rolle: string | null, organisation: string | null | 
 
 // Dedup ved union over foldede medlemmer: samme etiket og periode fra to medlems-poster → én linje.
 // Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
-// før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
+// før kammerjunker 1766. Nøglen er periodens startår og -dag; »s.å. …« og tom periode arver fra embedet lige før i
 // samme post (rækkerne skal komme i relationernes id-orden = bogens orden). Linjens første række bestemmer år og rolle.
 // Ukendt år til sidst; sorteringen er stabil. Samme sorteringsregel som mobilen.
 export function samlEmbeder(raekker: EmbedeRaekke[]): { label: string; periode: string; rolle: string | null; raekker: EmbedeRaekke[] }[] {
-  const UDEN_AAR = 99999;
-  const embedeAar = embedeAarTaeller();
-  const linjer = new Map<string, { aar: number; label: string; periode: string; rolle: string | null; raekker: EmbedeRaekke[] }>();
+  const UDEN_AAR = Number.MAX_SAFE_INTEGER;
+  const embedeNoegle = embedeNoegleTaeller();
+  const linjer = new Map<string, { orden: number; label: string; periode: string; rolle: string | null; raekker: EmbedeRaekke[] }>();
   for (const raekke of raekker) {
-    // Året tælles for hver række, også dem der lægges sammen: et senere »s.å.« i samme post arver fra dem.
-    const aar = embedeAar(raekke.personId, raekke.periode) ?? UDEN_AAR;
+    // Nøglen tælles for hver række, også dem der lægges sammen: et senere »s.å.« i samme post arver fra dem.
+    const orden = embedeNoegle(raekke.personId, raekke.periode) ?? UDEN_AAR;
     const label = embedeEtiket(embedeLabel(raekke.rolle, raekke.organisation), raekke.periodType) || `#${raekke.organisationId}`;
     const periode = raekke.periode ?? '';
     const noegle = `${label}|${periode}`;
     const linje = linjer.get(noegle);
     if (linje) linje.raekker.push(raekke);
-    else linjer.set(noegle, { aar, label, periode, rolle: raekke.rolle, raekker: [raekke] });
+    else linjer.set(noegle, { orden, label, periode, rolle: raekke.rolle, raekker: [raekke] });
   }
-  return [...linjer.values()].sort((a, b) => a.aar - b.aar).map(({ aar: _aar, ...linje }) => linje);
+  return [...linjer.values()].sort((a, b) => a.orden - b.orden).map(({ orden: _orden, ...linje }) => linje);
 }
 
 // Ét gods pr. linje med alle personens forhold til det, begge i bogens rækkefølge. Intet lægges sammen eller udelades:
