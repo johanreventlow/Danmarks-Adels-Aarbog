@@ -5,8 +5,8 @@ import { T } from '../theme';
 import { useUgemt } from '../data/ugemt';
 
 export type NyKildeInput = { titel: string; slags: string; aar: number | null };
-/** Svarer med kildens id; null = intet at vælge (øvetilstand, fejl eller et tabt svar, som kalderen selv har meldt). Uden vært vises knappen ikke. */
-export const OpretKildeContext = createContext<((kilde: NyKildeInput) => Promise<number | null>) | null>(null);
+/** Svarer med kildens id, 'gemt' (oprettet, men id'et gik tabt: vælges på listen) eller null (øvetilstand eller fejl). Uden vært vises knappen ikke. */
+export const OpretKildeContext = createContext<((kilde: NyKildeInput) => Promise<number | 'gemt' | null>) | null>(null);
 
 const SLAGS = [['kirkebog', 'Kirkebog'], ['skifte', 'Skifte'], ['bog', 'Bog'], ['artikel', 'Artikel'], ['arkivalie', 'Andet fra et arkiv']] as const;
 const TOM = { titel: '', slags: 'kirkebog', aar: '' };
@@ -14,7 +14,8 @@ const inp: CSSProperties = { width: '100%', fontSize: 14, color: T.ink, backgrou
 const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
 const knap: CSSProperties = { fontFamily: 'inherit', border: 0, background: 'none', padding: '4px 0', fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' };
 
-export function NyKilde({ onOprettet }: { onOprettet: (id: number) => void }) {
+/** ugemtNoegle: formularens egen nøgle, så dens præfiks også dækker en kilde, der er ved at blive skrevet (data/ugemt). */
+export function NyKilde({ onOprettet, ugemtNoegle }: { onOprettet: (id: number) => void; ugemtNoegle?: string }) {
   const opret = useContext(OpretKildeContext);
   const uid = useId();
   const [aaben, setAaben] = useState(false);
@@ -26,7 +27,7 @@ export function NyKilde({ onOprettet }: { onOprettet: (id: number) => void }) {
   const monteret = useRef(true);
   useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
   const nulstil = () => { setV(TOM); setAaben(false); };
-  useUgemt({ noegle: `ny-kilde:${uid}`, navn: 'Ny kilde', tekst: v.titel, aendret: aaben && (v.titel !== '' || v.aar !== ''), nulstil });
+  useUgemt({ noegle: `${ugemtNoegle ?? 'kilde'}:ny-kilde:${uid}`, navn: 'Ny kilde', tekst: v.titel, aendret: aaben && (v.titel !== '' || v.aar !== ''), nulstil });
   if (!opret) return null;
   if (!aaben) return <button type="button" onClick={() => setAaben(true)} style={knap}>+ Ny kilde</button>;
   const klar = v.titel.trim() !== '' && /^(\d{3,4})?$/.test(v.aar.trim()) && !gemmer;
@@ -37,7 +38,7 @@ export function NyKilde({ onOprettet }: { onOprettet: (id: number) => void }) {
       const id = await opret({ titel: v.titel.trim(), slags: v.slags, aar: v.aar.trim() ? Number(v.aar) : null });
       if (id == null || !monteret.current) return;
       nulstil();
-      oprettet.current(id);
+      if (id !== 'gemt') oprettet.current(id);
     } finally { if (monteret.current) setGemmer(false); }
   };
   return (

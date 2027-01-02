@@ -5,6 +5,7 @@
 import { saet } from '../test/historikFixtur';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { GemtUdenSvarFejl } from '../data/handling';
 import type { RedSession } from '../data/auth';
 import { navigate } from '../router';
 import type { FeltEvidens, Oplysning, SourceRow } from '../data/redaktionRead';
@@ -805,4 +806,18 @@ test('»+ Ny kilde«: kilden oprettes, vælges i den åbne formular, og oplysnin
   fireEvent.click(within(g).getByText('Registrér oplysning'));
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
   expect(sendt(1)).toMatchObject({ art: 'tilfoejOplysning', vaerdi: '4 Maj 1801', kildeSourceId: ny.id });
+});
+
+test('»+ Ny kilde« med tabt svar: kilden hentes på listen, og formularen til den lukkes', async () => {
+  const ny: SourceRow = { id: 900077, titel: 'Opdigtet skifte', udgave: null, slags: 'skifte', aar: null };
+  mocks.submitChange.mockRejectedValue(new GemtUdenSvarFejl('Svaret gik tabt.'));
+  const g = await aabn(FORMULARER[0]);
+  mocks.fetchSources.mockResolvedValue([...SOURCES, ny]);
+  fireEvent.click(within(g).getByRole('button', { name: '+ Ny kilde' }));
+  fireEvent.change(within(g).getByLabelText('Titel, som læserne skal se den'), { target: { value: 'Opdigtet skifte' } });
+  fireEvent.click(within(g).getByRole('button', { name: 'Opret kilden' }));
+  expect(await screen.findByText(/Vælg den på listen »Kilde«/)).toBeTruthy();
+  await waitFor(() => expect(within(g).queryByLabelText('Slags')).toBeNull());
+  expect(within(g).getByRole('option', { name: 'Opdigtet skifte' })).toBeTruthy();
+  expect(bog(g).value).toBe('');
 });

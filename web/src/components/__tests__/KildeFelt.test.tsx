@@ -3,6 +3,7 @@
 import { fireEvent, render, screen, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from '../KildeFelt';
+import { ugemteFormularer } from '../../data/ugemt';
 import { OpretKildeContext } from '../NyKilde';
 import type { SourceRow } from '../../data/redaktionRead';
 
@@ -195,7 +196,7 @@ describe('to_tekster_ved_kildefelt', () => {
 });
 
 describe('»+ Ny kilde« (R40-05)', () => {
-  const medVaert = (opret: (k: unknown) => Promise<number | null>, over: Partial<Parameters<typeof KildeFelt>[0]> = {}) => {
+  const medVaert = (opret: (k: unknown) => Promise<number | 'gemt' | null>, over: Partial<Parameters<typeof KildeFelt>[0]> = {}) => {
     const onChange = vi.fn();
     render(<OpretKildeContext.Provider value={opret}><KildeFelt sources={kilder} vaerdi={{ ...TOM_KILDE, note: 'nr. 5' }} onChange={onChange} {...over} /></OpretKildeContext.Provider>);
     return onChange;
@@ -222,6 +223,20 @@ describe('»+ Ny kilde« (R40-05)', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Opret kilden' }) as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByLabelText('Titel, som læserne skal se den') as HTMLInputElement).value).toBe(' Opdigtet skifte ');
     expect(onChange).not.toHaveBeenCalled();
+  });
+  it('gik svaret tabt, lukkes formularen, så kilden ikke oprettes igen, og intet vælges', async () => {
+    const onChange = medVaert(vi.fn().mockResolvedValue('gemt'));
+    udfyld();
+    fireEvent.click(screen.getByRole('button', { name: 'Opret kilden' }));
+    await waitFor(() => expect(screen.queryByLabelText('Slags')).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it('en halvskrevet kilde hører til formularens nøgle, så der spørges, før formularen skiftes', () => {
+    medVaert(vi.fn(), { ugemtNoegle: 'familie:5:dato' });
+    udfyld();
+    expect(ugemteFormularer('familie:5').map((f) => f.navn)).toEqual(['Ny kilde']);
+    fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+    expect(ugemteFormularer()).toEqual([]);
   });
   it('kræver en titel og et rigtigt årstal', () => {
     medVaert(vi.fn());

@@ -318,7 +318,7 @@ function DatoForm({ formular, noegle, udkastRef, familyId, run, sources, kildeli
       <input value={dato} onChange={(e) => setUdkast((u) => ({ ...u, dato: e.target.value }))} aria-label="Dato" placeholder="Dato, som kilden skriver den (fx 1801 (3. maj))"
         style={{ width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' }} />
       {hint}
-      <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={fejl || null} dryRun={dryRun} />
+      <KildeFelt ugemtNoegle={noegle} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={fejl || null} dryRun={dryRun} />
       <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
         <button type="button" disabled={!klar} onClick={() => void gem()}
           style={{ border: 0, fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>
