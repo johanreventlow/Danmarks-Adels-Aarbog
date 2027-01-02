@@ -7,7 +7,6 @@ besøgt. Kortet på web fylder nu hele fladen: valgene er piller øverst, tidsli
 Stamtræet fylder også hele fladen med valgene i hjørnerne, og personpanelet viser forældre, ægteskaber og børn. »Gennemse hele slægten« er flyttet ind i »Viser«. Appens kort har de samme
 piller med de samme ord. Kartouche, kompas og målestok er væk fra de store webkort. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
 
-
 ## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
 
 Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
