@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138, §139 eller §142. Seneste ændring: [§143](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138, §139 eller §142. Seneste ændring: [§144](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -21,7 +21,7 @@
 | Familier | 1.722 familier, 6.100 medlemskaber (målt 2026-12-30) |
 | Tekster | 2.858 narrativer (målt 2026-12-30), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
 | Steder og godser | 924 steder, 450 godser |
-| Medier | 217, alle `klar`; bucketen `media` er privat |
+| Medier | 252, heraf 31 portrætter fra DAA 1929 og DAA 1948 (§144; regnet som 221 i kopien 2027-01-02 plus 31); bucketen `media` er privat |
 | Ændringslog | 10.253 ændringssæt, 34.748 ændringshændelser (målt 2027-01-01) |
 | Import af nye slægter | 3 importer: 7b, udgivet 2026-12-26 (§116), kan skjules, men ikke fortrydes. Bardenfleth, udgivet 2026-12-28 (§130), og Ahlefeldt, udgivet 2026-12-30 (§133), kan skjules og i 14 dage fortrydes, hvis ingen har rettet i personerne |
 | Tillæg | 7: Reventlows seks præsenslister, udgivet 2026-12-31 og 2027-01-01 (§138), og 87 øvrige oplysninger om Walstorp, Muggele og Revenfeld, udgivet 2027-01-01 (§142), alle på personer, basen havde i forvejen |

@@ -1,8 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { vaabenOversigt, type VaabenOversigt, type VaabenRaekke } from '@daa/core';
+import { personensVaaben, vaabenOversigt, type VaabenOversigt, type VaabenRaekke } from '@daa/core';
 import { supabase } from '../supabase';
 import type { MediaItem } from './media';
-import { STANDARD_SLAEGT } from './nav';
+import { STANDARD_SLAEGT, type Slaegt } from './nav';
 import { fetchVaabenGrundlag, TOMT_VAABENGRUNDLAG, type VaabenGrundlag } from './public';
 
 let brugerId: string | null | undefined;
@@ -64,12 +64,24 @@ function proevIgen() {
   hent();
 }
 
+const oversigt = (data: VaabenGrundlag, slug: string): VaabenOversigt<MediaItem> => vaabenOversigt({
+  ...data,
+  slaegtId: data.slaegtIdBySlug[slug] ?? null,
+  brugbar: (m) => !!m.url,
+  medOevrige: slug === STANDARD_SLAEGT, // våben uden kobling hører ikke til en bestemt slægt (spec 2.1 D)
+});
+
 export function useSlaegtsVaaben(slug: string): VaabenOversigt<MediaItem> | null {
   const data = useVaabenData()?.grundlag;
-  return useMemo(() => data ? vaabenOversigt({
-    ...data,
-    slaegtId: data.slaegtIdBySlug[slug] ?? null,
-    brugbar: (m) => !!m.url,
-    medOevrige: slug === STANDARD_SLAEGT, // våben uden kobling hører ikke til en bestemt slægt (spec 2.1 D)
-  }) : null, [data, slug]);
+  return useMemo(() => data ? oversigt(data, slug) : null, [data, slug]);
+}
+
+const INGEN: readonly string[] = [];
+/** Navn og lille billede til flere slægters våben på kortet, i samme orden; url null = intet billede. */
+export function useVaabenMaerker(slugs: readonly string[] = INGEN, slaegter: readonly Slaegt[]): { slug: string; navn: string; url: string | null }[] {
+  const data = useVaabenData()?.grundlag;
+  return useMemo(() => slugs.map((slug) => {
+    const m = data && personensVaaben(oversigt(data, slug), INGEN)?.maerke;
+    return { slug, navn: slaegter.find((s) => s.slug === slug)?.navn ?? '', url: m ? m.thumbUrl ?? m.url ?? null : null };
+  }), [data, slugs, slaegter]);
 }

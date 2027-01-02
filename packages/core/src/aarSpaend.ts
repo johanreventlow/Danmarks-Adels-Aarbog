@@ -128,3 +128,9 @@ export function aartierFordeling(spaend: readonly Pick<AarSpaend, 'fra' | 'til'>
   for (const [a, b] of graenser) for (let n = a; n <= b; n += 10) antal[(n - foerst) / 10] += 1;
   return antal.map((v, i) => [foerst + i * 10, v]);
 }
+
+/** Tidslinjens håndtag flyttet til begyndelsen af et årti. Der er altid mindst ét årti imellem dem, så de ikke kan krydse hinanden. */
+export function flytPeriode({ fra, til }: { fra: number; til: number }, ende: 'fra' | 'til', aarti: number): { fra: number; til: number } {
+  const gulv = (aar: number) => Math.floor(aar / 10) * 10;
+  return ende === 'fra' ? { fra: Math.min(aarti, gulv(til)), til } : { fra, til: Math.max(aarti - 1, gulv(fra) + 9) };
+}

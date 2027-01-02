@@ -4,7 +4,7 @@
 // 'home' = hovedsiden. 'person' = personsiden /person/<id>. 'bookmarks' = min side/bogmærker. 'soeg' = søgesiden (/soeg?q=);
 // 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes; 'ukendtSide' = alle andre ukendte stier.
 // 'slaegtVenter' = et slug, appen ikke kender, mens slægtslisten hentes.
-export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide';
+export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'faelleskort' | 'praesens' | 'soeg' | 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide';
 
 // En adresse, der ikke findes, eller hvor vi ikke ved det endnu. Der hentes ingen data på den ud over slægtslisten: en robot,
 // der opdigter adresser, får ikke slægten (#462).
@@ -14,7 +14,7 @@ export function erUkendt(mode: Mode): boolean {
 
 // Sidens navn (overskrifter, slægtsbjælken og pladsholderen for ubyggede sider).
 const MODE_LABEL: Partial<Record<Mode, string>> = {
-  tree: 'Stamtræ', relate: 'Slægtskab', estates: 'Besiddelser', kort: 'Kort over godser', arms: 'Våben',
+  tree: 'Stamtræ', relate: 'Slægtskab', estates: 'Besiddelser', kort: 'Kort over godser', faelleskort: 'Kort', arms: 'Våben',
   about: 'Forside', bookmarks: 'Bogmærker', minSide: 'Min side', praesens: 'Præsensliste', soeg: 'Søgning',
 };
 export function labelOfMode(mode: Mode): string {
@@ -35,11 +35,12 @@ export function labelOfMode(mode: Mode): string {
 //   /person/<id>                        personsiden (over slægterne)
 //   /besiddelse/<id>                    besiddelsen (gods, gård, len, stamhus …)
 //   /slaegtskab[?a=&b=]                 Er vi i familie?
+//   /kort                               det fælles kort over alle slægter
 //   /soeg[?q=]                          søgning (uden q: gennemse alle)
 //   /min-side                           Min side (»Det er mig«, link til bogmærker)
 //   /min-side/bogmaerker                bogmærker
 //
-// Gamle stier (/stamtrae, /about, /estates, /estate/<id>, /kort, /arms, /relate, /bookmarks,
+// Gamle stier (/stamtrae, /about, /estates, /estate/<id>, /arms, /relate, /bookmarks,
 // /praesens, og fra før fase 7a /slaegt/<slug>/godser og /gods/<id>) forstås stadig, så første render er rigtig, og parseren giver den nye sti som
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
 //
@@ -62,10 +63,10 @@ const SLAEGT_SIDE: Partial<Record<Mode, string>> = {
 // »Besiddelser« (fase 7a, decisions.md 2026-11-13) hed før »godser«; den gamle understi omdirigeres.
 const SIDE_MODE: Record<string, Mode> = { '': 'about', stamtrae: 'tree', praesens: 'praesens', besiddelser: 'estates', godser: 'estates', vaaben: 'arms' };
 // Sider over slægterne.
-const TOP_PATH: Partial<Record<Mode, string>> = { relate: '/slaegtskab', soeg: '/soeg', bookmarks: '/min-side/bogmaerker', minSide: '/min-side' };
+const TOP_PATH: Partial<Record<Mode, string>> = { relate: '/slaegtskab', faelleskort: '/kort', soeg: '/soeg', bookmarks: '/min-side/bogmaerker', minSide: '/min-side' };
 // Gamle stier → mode (kun til omdirigering).
 const GAMMEL_MODE: Record<string, Mode> = {
-  stamtrae: 'tree', about: 'about', estates: 'estates', kort: 'kort', arms: 'arms', relate: 'relate', bookmarks: 'bookmarks', praesens: 'praesens',
+  stamtrae: 'tree', about: 'about', estates: 'estates', arms: 'arms', relate: 'relate', bookmarks: 'bookmarks', praesens: 'praesens',
 };
 
 export type ParsedPath = {
@@ -120,6 +121,7 @@ export function parseFolgesvendPath(path: string, search = '', slaegter: readonl
   if (s0 === 'person' && led === 2) return GYLDIGT_ID.test(s1) ? ud('person', { personId: s1 }) : ud('ukendtSide');
   if (s0 === 'besiddelse' && led === 2) return GYLDIGT_ID.test(s1) ? ud('estates', { estateId: s1 }) : ud('ukendtSide');
   if (s0 === 'slaegtskab' && led === 1) return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
+  if (s0 === 'kort' && led === 1) return ud('faelleskort');
   if (s0 === 'soeg' && led === 1) return ud('soeg', { q: qs.get('q') ?? '' });
   if (s0 === 'min-side' && s1 === 'bogmaerker' && led === 2) return ud('bookmarks');
   if (s0 === 'min-side' && led === 1) return ud('minSide');

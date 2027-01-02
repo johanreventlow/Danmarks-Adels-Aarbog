@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(), rpc: vi.fn(), slaegter: vi.fn(), estates: vi.fn(), currentSession: vi.fn(),
   auth: null as null | ((event: string, userId: string | null) => void),
   lister: [] as ((event: string, session: null) => void)[], // slægtslistens egen lytter
-  bogmaerker: [] as string[], fjernet: [] as string[], travle: new Set<string>(), signIn: vi.fn(), feed: null as null | Feed,
+  skemaer: [] as object[], bogmaerker: [] as string[], fjernet: [] as string[], travle: new Set<string>(), signIn: vi.fn(), feed: null as null | Feed,
 }));
 vi.mock('../supabase', () => ({ supabase: {
   rpc: mocks.rpc, auth: { onAuthStateChange: (f: (event: string, session: null) => void) => { mocks.lister.push(f); return { data: { subscription: { unsubscribe: () => {} } } }; } },
@@ -18,6 +18,7 @@ vi.mock('../supabase', () => ({ supabase: {
     const q: Record<string, unknown> = {};
     let slet = false;
     const raekker = (): unknown[] => (t === 'bookmark' ? mocks.bogmaerker.map((person_id) => ({ person_id }))
+      : t === 'lineage_scheme' ? mocks.skemaer
       : t === 'place' ? [{ id: 1, navn: 'Prøveby', lat: 55, lon: 11, parent_id: null, type: 'by', koord_sikkerhed: 'sikker', wikidata_qid: null, koord_kilde: null }]
       : t === 'fact' ? [1, 3, 4].map((id) => ({ id, subjekt_type: 'person', subjekt_id: id, faktatype: 'fødsel', sted_id: 1 }))
       : t === 'estate' ? [{ id: 71, navn: 'Gods 71', slags: 'gods', sted_id: null, godssted_id: 1 }] : []);
@@ -68,6 +69,7 @@ const udsnitSvar = (id: string) => ({ data: {
 const ALT = raekker(alt(Object.keys(NAVNE)) as never);
 const LISTE = [[1, 'reventlow', 'Reventlow'], [2, 'ask', 'Ask']].map(([id, slug, navn]) => ({ id, slug, navn, sorteringsnavn: navn, status: 'active' }));
 const TRAVL = { data: null, error: { code: '57014', message: 'opdigtet' } };
+const REDAKTOER = { email: 'r@example.test', role: 'redaktion', userId: 'u2' };
 const MEDLEM = { email: 'm@example.test', role: 'medlem', userId: 'u1' };
 const FEJLSIDE = 'Aarbogen svarer ikke lige nu';
 
@@ -85,7 +87,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
   for (const f of mocks.lister) f('SIGNED_OUT', null); // listen er fælles for hele filen og skal hentes forfra
-  mocks.bogmaerker = []; mocks.fjernet = []; mocks.feed = null; mocks.travle.clear();
+  mocks.skemaer = []; mocks.bogmaerker = []; mocks.fjernet = []; mocks.feed = null; mocks.travle.clear();
   udsnit = udsnitSvar;
   mocks.currentSession.mockResolvedValue(null);
   mocks.slaegter.mockResolvedValue(LISTE);
@@ -123,11 +125,75 @@ describe('hvilket grundlag siden bruger', () => {
     await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
   });
-  test('redaktøren bruger hele registret', async () => {
-    mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u2' });
+  test.each(['active', 'inactive'])('redaktørens side venter kun på udsnittet, og præsenslisten står i bjælken (slægten er %s)', async (status) => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.slaegter.mockResolvedValue(LISTE.map((s) => (s.id === 2 ? { ...s, status } : s)));
+    mocks.loadModel.mockReturnValue(new Promise(() => {})); // resten er stadig på vej
+    mocks.skemaer = [{ id: 1, slaegt_id: 2, source_id: 1, kind: 'presensliste' }];
+    await start('/slaegt/ask');
+    await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
+    expect(screen.getByRole('link', { name: 'Præsensliste' })).toBeTruthy();
+    await gaa('/slaegt/ask/besiddelser?visning=kort');
+    await waitFor(() => expect(side()).toBe('kort over 2, 3 punkter'));
+    expect(udsnitKald()).toEqual(['2']);
+  });
+  test('redaktøren: hele registret hentes én gang i baggrunden, først når slægtens egne kald er færdige, og siden bliver stående', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    const slaegter = udskudt(), ellers = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((fn: string, a: unknown) => (fn === 'public_besiddelse_slaegter' ? slaegter.p : ellers(fn, a)));
     await start('/slaegt/ask');
     await waitFor(() => expect(side()).toContain('Asger, Berta'));
-    expect([udsnitKald().length, mocks.loadModel.mock.calls.length]).toEqual([0, 1]);
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+    await slaegter.loes(await ellers('public_besiddelse_slaegter', {}));
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await gaa('/slaegt/reventlow');
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
+    expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
+  });
+  test('redaktøren: bogmærkerne hentes ikke igen, når resten lander under siden', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.bogmaerker = ['3'];
+    const hentet = () => (mocks.feed as unknown as { bookmarkHydrationVersion: number }).bookmarkHydrationVersion; // tælles op ved hver hentning
+    const resten = udskudt(), model = await mocks.loadModel.getMockImplementation()!();
+    mocks.loadModel.mockReturnValue(resten.p);
+    await start('/slaegt/ask');
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    const foer = hentet();
+    expect(foer).toBeGreaterThan(0);
+    await resten.loes(model);
+    await ro();
+    expect(hentet()).toBe(foer);
+  });
+  test('redaktøren: fejler hentningen i baggrunden, siges det ikke på siden', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.loadModel.mockRejectedValue(new Error('net'));
+    await start('/slaegt/ask');
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    expect([side(), screen.queryByText(FEJLSIDE), mocks.loadModel.mock.calls.length]).toEqual(['Ask: Asger, Berta; 1 besiddelser', null, 1]);
+  });
+  test('en slægt uden præsensliste får den ikke i bjælken, heller ikke hos redaktøren', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    await start('/slaegt/ask');
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
+    expect(screen.queryByRole('link', { name: 'Præsensliste' })).toBeNull();
+  });
+  test('redaktøren logger ud: hendes udsnit er væk, og gæstens hentes', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    await start('/slaegt/ask');
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
+    const gaest = udskudt();
+    udsnit = () => gaest.p;
+    mocks.currentSession.mockResolvedValue(null);
+    await act(async () => { mocks.auth!('SIGNED_OUT', null); });
+    await ro();
+    expect(side()).toContain('Ask: henter');
+    await gaest.loes(udsnitSvar('2'));
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
+    expect(udsnitKald()).toEqual(['2', '2']);
   });
   test('slægtslisten kan ikke hentes: Reventlows side vises af hele registret', async () => {
     mocks.slaegter.mockRejectedValue(new Error('net'));

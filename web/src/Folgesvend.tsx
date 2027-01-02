@@ -62,6 +62,7 @@ const AboutView = lavSide(SIDER.about, (m) => m.AboutView);
 const BookmarksView = lavSide(SIDER.bookmarks, (m) => m.BookmarksView);
 const MinSide = lavSide(SIDER.minSide, (m) => m.MinSide);
 const OverviewMapView = lavSide(SIDER.kort, (m) => m.OverviewMapView);
+const FaelleskortView = lavSide(SIDER.faelleskort, (m) => m.FaelleskortView);
 const PresensView = lavSide(SIDER.praesens, (m) => m.default);
 const SoegView = lavSide(SIDER.soeg, (m) => m.SoegView);
 
@@ -347,10 +348,10 @@ export default function Folgesvend() {
   const slaegtNavne = useMemo(() => Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : []))), [slaegter]);
   const kunSynlige = useCallback(<M extends FamilieModel>(m: M): M =>
     medSynligeSlaegter(m, synlige ?? kunStandard(m), slaegtNavne), [synlige, slaegtNavne]);
-  // Slægtens side og kort viser kun slægtens udsnit (#622 punkt 1b); redaktøren og alle andre sider bruger hele registret. Det gør de også, når det
+  // Slægtens side og kort viser kun slægtens udsnit (#622 punkt 1b), også for redaktøren; alle andre sider bruger hele registret. Det gør de også, når det
   // allerede er hentet, når der kun er én slægt, og når slægtslisten fejlede, så der intet id er at spørge med.
   const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
-  const udsnitsside = !ukendt && !sessionFejl && !erRedaktoer && !slaegtsliste.fejl && (parsed.mode === 'about' || parsed.mode === 'kort');
+  const udsnitsside = !ukendt && !sessionFejl && !slaegtsliste.fejl && (parsed.mode === 'about' || parsed.mode === 'kort');
   const slaegtskendt = slaegterKendt && !skifterBruger;
   const udsnitAf = useUdsnit({
     slaegtId: udsnitsside && slaegter.length > 1 ? sideSlaegt?.id ?? null : null, venter: udsnitsside && !slaegtskendt, harModel: raaModel !== null,
@@ -495,10 +496,11 @@ export default function Folgesvend() {
   traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
-  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side.
+  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side,
+  // heller ikke når hele registret lander i baggrunden, mens et udsnit vises.
   const nyeIder = udsnit?.canonicalIdById;
   if (nyeIder && Object.keys(nyeIder).some((id) => udsnitsIder[id] !== nyeIder[id])) setUdsnitsIder({ ...udsnitsIder, ...nyeIder });
-  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? udsnitsIder);
+  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, udsnit ? udsnitsIder : model?.canonicalIdById ?? udsnitsIder);
   const saveOrPrompt = useCallback(
     (id: string) => { if (bookmarks.canSave) bookmarks.toggle(id); else setLoginOpen(true); },
     [bookmarks],
@@ -526,7 +528,7 @@ export default function Folgesvend() {
   // Besiddelserne hentes, når læseren kommer til en side, der viser dem (#622): forsiden, slægtssiden, besiddelser og
   // søgning. En fejl giver en tom liste til feedet, men besiddelsessiderne siger fejlen og kan prøve igen. Et ukendt id i
   // adressen siges på siden (fase 7b), ikke ved et tavst skift til listen.
-  const viserEstates = (mode === 'kort' && slaegter.length > 1) || mode === 'home' || mode === 'about' || mode === 'estates' || mode === 'soeg';
+  const viserEstates = (mode === 'kort' && slaegter.length > 1) || mode === 'faelleskort' || mode === 'home' || mode === 'about' || mode === 'estates' || mode === 'soeg';
   // Kaldet er i gang: `estates` er stadig null, hvis læseren skifter væk og tilbage imens.
   const estatesHentesRef = useRef(false);
   useEffect(() => {
@@ -971,7 +973,7 @@ export default function Folgesvend() {
   const geoHoererTil = !kreds || geoFor === kreds.loadGeo;
   const saetKredsGeo = kredsen.saetGeo, saetUdsnitGeo = udsnitAf.saetGeo;
   useEffect(() => {
-    const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
+    const needsGeo = mode === 'kort' || mode === 'faelleskort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
     if (!needsGeo || !sideModel || geoHentetForRef.current === sideModel.loadGeo || geoLandet.has(sideModel.loadGeo)) return;
     const { loadGeo } = sideModel;
     geoHentetForRef.current = loadGeo;
@@ -1016,9 +1018,10 @@ export default function Folgesvend() {
     setBaggrundFejlede(true);
     bestiltRef.current = false;
   }, [err, modelSynlig]);
-  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
+  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Redaktørens personsider bruger den
+  // også; derfor hentes den, når slægtens side er færdig, og ikke først ved hendes klik, men heller ikke samtidig med sidens egne tunge kald. Efter de to effekter ovenfor,
   // så en glemt model kun hentes én gang.
-  const modelIBaggrund = !!kreds && sidenVist && !!meId;
+  const modelIBaggrund = (!!kreds && sidenVist && !!meId) || (erRedaktoer && !!udsnit && !manglerEstateSlaegter);
   useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
   // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
@@ -1104,7 +1107,7 @@ export default function Folgesvend() {
     );
   }
   // Præsenslisten findes kun for slægter med et præsensskema; standardslægten har altid haft siden.
-  const harPraesens = (s: Slaegt) => s.slug === STANDARD_SLAEGT || (s.id != null && !!model?.presensSlaegter?.includes(s.id));
+  const harPraesens = (s: Slaegt) => s.slug === STANDARD_SLAEGT || (s.id != null && !!sideModel?.presensSlaegter?.includes(s.id));
   const visPersonSlaegter = visFokus && visModel ? personSlaegter(visModel, visFokus, slaegter) : [];
   const praesensSlug = visPersonSlaegter.length === 0 ? STANDARD_SLAEGT : visPersonSlaegter.find((s) => harPraesens(s.slaegt))?.slaegt.slug ?? null;
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
@@ -1208,7 +1211,8 @@ export default function Folgesvend() {
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>)
             : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
-            : mode === 'kort' && udsnitAf.tilstand !== 'findesIkke' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
+            : mode === 'kort' && udsnitAf.tilstand !== 'findesIkke' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} onFaelleskort={() => goToMode('faelleskort')} />
+            : mode === 'faelleskort' ? <FaelleskortView model={model} slaegter={slaegter} estates={estatesVist} estatesFejl={estatesFejl} meId={meCanon} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' && sideSlaegt && model && !harPraesens(sideSlaegt) ? (
               <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                 <Tilstand helSide etiket="Findes ikke" titel="Slægten har ingen præsensliste"
