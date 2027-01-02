@@ -653,19 +653,15 @@ describe('GeoMap (kort spor 4)', () => {
 });
 
 describe('det fælles kort', () => {
-  const landsdel = { id: 'fyn', navn: 'Fyn', lat: 55.3, lon: 10.4, antal: 2 };
-  const faelles = { faelles: true, overblik: { kunGodser: true, landsdele: [landsdel] }, vaaben: [{ slug: 'ask', navn: 'Ask', url: null }],
+  const landsdel = { id: 'fyn', navn: 'Fyn', udland: false, lat: 55.3, lon: 10.4, antal: 2 };
+  const faelles = { faelles: true, overblik: { kunGodser: true, valgt: null, steder: null, landsdele: [landsdel] }, vaaben: [{ slug: 'ask', navn: 'Ask', url: null }],
     stedSlaegter: new Map([[stedsnoegle(SIKKER), ['ask']]]) };
   const GODS: GeoPoint = { ...SIKKER, placeId: 'p9', kind: 'estate', personId: null, estateId: 'g1', lat: 55.2, lon: 10.5 };
 
-  it('tal pr. landsdel, kun godser på mellemafstand og slægtens plads på stedet; et tryk på tallet vælger landsdelen', async () => {
-    const onLandsdel = vi.fn();
-    const { data, udloes } = await monter([SIKKER, GODS], { ekstra: { ...faelles, onLandsdel } });
-    expect(data['kort-landsdele'].features.map((f) => f.properties)).toEqual([{ id: 'fyn', navn: 'Fyn', antal: 2 }]);
+  it('tal pr. landsdel, kun godser på mellemafstand og slægtens plads på stedet', async () => {
+    const { data } = await monter([SIKKER, GODS], { ekstra: faelles });
     expect(data['kort-mellem'].features.map((f) => f.properties.noegle)).toEqual([stedsnoegle(GODS)]);
     expect(data['kort-steder'].features.map((f) => f.properties.v0)).toEqual(expect.arrayContaining([true, undefined]));
-    act(() => udloes('click', 'kort-landsdele', { features: [{ properties: { id: 'fyn' }, geometry: { type: 'Point', coordinates: [10.4, 55.3] } }] }));
-    expect(onLandsdel).toHaveBeenCalledWith('fyn');
   });
 
   it('på hele fladen får panelet stedet i stedet for en boks, og kortet har egne zoomknapper', async () => {

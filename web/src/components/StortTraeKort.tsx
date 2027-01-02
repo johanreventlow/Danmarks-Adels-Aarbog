@@ -11,8 +11,9 @@ import { SlaegtsMaerke } from './SlaegtsMaerke';
 const { hoejde: H, trin: TRIN, grenLed: GREN_LED } = TRAE;
 type PersonSlaegter = ReturnType<typeof personSlaegter>;
 
-// Våben i farve (projektejeren 1/1-2027). Har personen intet, eller flere slægter, står der intet våben.
-export function Vaaben({ model, id, slaegt, size, ellers = null }: { model: Model; id: string; slaegt: PersonSlaegter; size: number; ellers?: React.ReactNode }) {
+// Våben i farve (projektejeren 1/1-2027). Har personen intet, eller flere slægter, står der en lille grå figur som i prøven.
+const Figur = ({ size }: { size: number }) => <svg width={size} height={size} viewBox="-2 0 24 24" fill="#a89f8d" aria-hidden="true" style={{ flex: 'none' }}><circle cx="10" cy="7" r="4.5" /><path d="M2 22c0-6 3-9 8-9s8 3 8 9z" /></svg>;
+export function Vaaben({ model, id, slaegt, size, ellers = <Figur size={size} /> }: { model: Model; id: string; slaegt: PersonSlaegter; size: number; ellers?: React.ReactNode }) {
   const linjeIder = vaabenLinjeIder(model, id);
   if (slaegt.length !== 1 || !linjeIder) return <>{ellers}</>;
   return <SlaegtsMaerke slaegt={slaegt[0].slaegt as Slaegt} linjeIder={linjeIder} size={size} monogram={ellers} />;
@@ -79,7 +80,7 @@ export function Gren({ model, gren: g, navn, fuldtNavn, slaegter, onAabn, onFocu
         </svg>
         {g.pladser.flatMap((raekke, r) => (r || g.medRod ? raekke : []).map((a) => (
           <span key={`${r}-${a.i}`} className={g.faelles.includes(a.id) ? 'faelles' : undefined} style={{ left: X(r, a.i), top: r ? Y(r) : h - 14 }}>
-            <Vaaben model={model} id={a.id} slaegt={af.get(a.id)!} size={stoerrelse(r)} ellers={<i className="st-prik" />} />
+            <Vaaben model={model} id={a.id} slaegt={af.get(a.id)!} size={stoerrelse(r)} />
           </span>
         )))}
       </span>

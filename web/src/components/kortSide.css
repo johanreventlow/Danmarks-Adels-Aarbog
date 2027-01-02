@@ -13,6 +13,7 @@
 .ks-liste button { display: flex; gap: 9px; align-items: center; width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--svag); background: none; color: var(--ink); font: 600 18px/1.1 "Cormorant Garamond", "EB Garamond", Georgia, serif; text-align: left; cursor: pointer; }
 .ks-liste button:hover, .ks-liste button[aria-pressed=true] { color: var(--bord); }
 .ks-liste small { margin-left: auto; font: 400 13px/1.25 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; color: var(--daemp); text-align: right; flex: none; }
+.ks-liste .under { display: block; margin: 2px 0 0; text-align: left; }
 .ks-maerke { flex: none; display: grid; place-items: center; width: 20px; height: 22px; font: 600 15px/1 "Cormorant Garamond", Georgia, serif; color: var(--daemp); }
 .ks-panel #steder-i-udsnittet { margin: 20px 0 2px; font: 600 14px/1.4 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; color: #3d382f; }
 .ks-link { padding: 8px 0; min-height: 36px; border: 0; background: none; color: var(--bord); font: 600 14px/20px "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; text-align: left; text-decoration: underline; text-decoration-color: var(--streg); text-underline-offset: 3px; cursor: pointer; }
@@ -47,6 +48,30 @@
 .ks-soeg { display: block; padding: 8px 10px 4px; font-size: 14px; color: var(--daemp); }
 .ks-soeg input { box-sizing: border-box; width: 100%; height: 44px; margin-top: 4px; padding: 0 12px; border: 1px solid #837a69; border-radius: 11px; background: var(--grund); color: var(--ink); font: 400 16px/1.2 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; }
 
+/* Mærker med navn: landsdelenes tal (størrelsen følger tallet) og de få steder, der er løftet frem */
+.ks-egn, .ks-loeftet { z-index: 1; padding: 0; border: 0; background: none; font: 600 14px/1.1 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; color: #3d382f; cursor: pointer; }
+.ks-egn:not([hidden]) { display: grid; justify-items: center; gap: 2px; }
+.ks-egn b { box-sizing: border-box; display: grid; place-items: center; padding: 0 6px; border: 3px solid #fbf8f1; border-radius: 40px; background: #881a33; color: #fff; font-size: 16px; box-shadow: 0 3px 12px rgba(34, 31, 26, .25); }
+.ks-egn.over span { order: -1; }
+.ks-egn:hover b { background: #6f132a; }
+.ks-egn span { padding: 2px 6px; border-radius: 6px; background: rgba(251, 248, 241, .86); white-space: nowrap; }
+.ks-egn.nabo b { border: 1.5px solid #881a33; background: #fbf8f1; color: #881a33; font-size: 14px; box-shadow: none; }
+.ks-egn.nabo:hover b { background: #f8ecef; }
+.ks-egn.nabo span { font-size: 13px; font-weight: 500; color: #655d4f; }
+.ks-loeftet:not([hidden]) { display: flex; align-items: center; gap: 4px; }
+.ks-loeftet { min-height: 26px; padding: 0 9px; border-radius: 13px; background: rgba(251, 248, 241, .94); box-shadow: 0 2px 8px rgba(34, 31, 26, .18); white-space: nowrap; }
+.ks-loeftet.moede { border: 1.5px solid #881a33; }
+.ks-loeftet:hover { background: #f8ecef; }
+.ks-loeftet b:empty { display: none; }
+.ks-loeftet b { display: flex; gap: 2px; }
+.ks-loeftet img { width: 16px; height: 18px; object-fit: contain; }
+.ks-loeftet i { font-style: normal; color: #881a33; }
+.ks-egn:focus-visible, .ks-loeftet:focus-visible { outline: 3px solid #221f1a; outline-offset: 2px; z-index: 4; }
+
+/* Stedets fortælling i panelet */
+.ks-din { margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; background: var(--tint, #f8ecef); font-size: 15px; line-height: 1.4; }
+.ks-panel .ks-din h3 { margin: 0 0 6px; font: 700 21px/1.1 "Cormorant Garamond", "EB Garamond", Georgia, serif; color: var(--ink); }
+
 /* Zoom og periode */
 .ks-zoom { position: absolute; z-index: 3; right: 16px; bottom: calc(var(--ks-bund, 0px) + 30px); display: grid; gap: 6px; }
 .ks-zoom button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--streg); border-radius: 11px; background: var(--loeft); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
@@ -60,6 +85,7 @@
 .ks-akse { display: flex; justify-content: space-between; margin: 0 9px; font-size: 13px; line-height: 1; }
 
 @media (max-width: 820px), (max-height: 500px) {
+  .ks-egn span { max-width: 96px; white-space: normal; }
   .ks { grid-template-columns: minmax(0, 1fr); }
   .ks-panel { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; height: 74px; overflow: hidden; padding: 12px 18px 20px; border: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 26px rgba(34, 31, 26, .2); }
   .ks-panel.aaben { height: auto; max-height: 62%; overflow-y: auto; }

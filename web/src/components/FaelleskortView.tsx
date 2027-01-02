@@ -2,7 +2,7 @@
 // Spor B i spec 2026-12-29-web-og-kort-flere-slaegter. Reglerne bor i @daa/core og er de samme som i appen.
 import { Suspense, useMemo, useState } from 'react';
 import {
-  anekreds, boundsOf, EMPTY_GEO, filterByLineage, KORT_LAG, kortAfstand, kortetsVaaben, kortkreds, kredsensGeo, LANDSDEL_MAX_ZOOM, linjerPrSlaegt, punktSlaegter, samlKortSteder, stederPrLandsdel, valgteSlaegtersGeo,
+  anekreds, boundsOf, EMPTY_GEO, filterByLineage, KORT_LAG, kortAfstand, kortetsVaaben, kortkreds, kortStedTalTekst, kredsensGeo, LANDSDEL_MAX_ZOOM, linjerPrSlaegt, punktSlaegter, samlKortSteder, stederPrLandsdel, valgteSlaegtersGeo,
   type Kortkreds, type KortLag, type KortStedSamlet, type Periode,
 } from '@daa/core';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
@@ -13,22 +13,24 @@ import { useVaabenMaerker } from '../data/useSlaegtsVaaben';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { KortFejl } from './KortFejl';
 import { KortFiltre, type FilterNavn } from './KortFiltre';
-import { PanelListe, PersonerPaaKortet, SlaegterPaaKortet, stedTekst } from './KortPanelLister';
+import { antalOplysninger, BedstBelyste, HerMoedes, INaerheden, PanelListe, PersonerPaaKortet, SlaegterPaaKortet, stedTekst } from './KortPanelLister';
 import { KORT_SMAL, kortBund, KortSide } from './KortSide';
 import { KortStedBoks } from './KortStedBoks';
 import { KortViser } from './KortViser';
-import type { KortOverblik } from './kortOverblik';
+import type { KortOverblik, LoeftetSted } from './kortOverblik';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { harAarstal, PeriodeVaelger } from './PeriodeVaelger';
 import { StedFortaelling } from './StedFortaelling';
 import { StederIUdsnittet, type Udsnit } from './StederIUdsnittet';
 
 const INGEN: GeoPoint[] = [];
+const INGEN_STEDER: KortStedSamlet[] = [];
 const INGEN_ESTATES: EstateItem[] = [];
 const INGEN_LINJER: LinjeEntry[] = [];
 const ALLE_LAG: KortLag[] = [...KORT_LAG];
 const OEVRIGE = 'oevrige';
 const MAKS_SPOR = 30;
+const TELEFONSTART: Udsnit = [8, 54.5, 12.8, 57.8]; // uden Bornholm, så landsdelenes tal ikke dækker hinanden
 const KREDSE: [Kortkreds, string][] = [['egne', 'Egne steder'], ['aner', 'Aner'], ['familier', 'Med familier']];
 
 /** Alt, læseren kan vælge. Tilbage genskaber det samlet. */
@@ -94,9 +96,12 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const paaAfstand = kunGodser ? godser : steder;
   const fordelt = useMemo(() => stederPrLandsdel(paaAfstand), [paaAfstand]);
   // »Andre steder« har intet tal på kortet og kan ligge langt fra hinanden: så tegnes stederne selv på alle afstande.
-  const overblik = useMemo<KortOverblik | null>(() => (roligt && landsdel !== OEVRIGE ? {
-    kunGodser, landsdele: fordelt.landsdele.map(({ landsdel: { id, navn, lat, lon }, steder: s }) => ({ id, navn, lat, lon, antal: s.length })),
-  } : null), [roligt, landsdel, kunGodser, fordelt]);
+  const overblik = useMemo<KortOverblik | null>(() => {
+    if (!roligt || landsdel === OEVRIGE) return null;
+    const her = fordelt.landsdele.find((l) => l.landsdel.id === landsdel);
+    return { kunGodser, valgt: her?.landsdel.id ?? null, steder: her ? new Set(her.steder.map((s) => s.noegle)) : null,
+      landsdele: fordelt.landsdele.map(({ landsdel: { id, navn, udland, lat, lon }, steder: s }) => ({ id, navn, udland: !!udland, lat, lon, antal: s.length })) };
+  }, [roligt, landsdel, kunGodser, fordelt]);
   const taetPaa = !!udsnit && kortAfstand(udsnit.zoom) === 'alt';
   const viserKunGodser = kunGodser && !taetPaa;
   const listen = viserKunGodser ? godser : steder;
@@ -134,6 +139,17 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   }, [model, kreds, person, slugs, steder, slaegter, estates]);
   const vaaben = useVaabenMaerker(vaabenvalg?.viste, slaegter);
 
+  // Flest oplysninger først, også i panelets lister.
+  const ejertal = useMemo(() => new Map((estates ?? INGEN_ESTATES).map((e) => [e.id, e.ejerIds?.length ?? 0])), [estates]);
+  const ilandsdel = valgtLandsdel?.steder ?? listen;
+  const efterVaegt = useMemo(() => ilandsdel.map((s) => ({ s, n: antalOplysninger(s, ejertal) })).sort((a, b) => b.n - a.n).map((x) => x.s), [ilandsdel, ejertal]);
+  const moeder = useMemo(() => (slugs.length > 1 && vaabenvalg ? efterVaegt.filter((s) => (vaabenvalg.stedSlaegter.get(s.noegle)?.length ?? 0) > 1).slice(0, smal ? 6 : 10) : INGEN_STEDER), [slugs, vaabenvalg, efterVaegt, smal]);
+  // Med navn på kortet: dér, hvor de valgte slægter mødes, og i en valgt landsdel de bedst belyste godser.
+  const loeftede = useMemo<LoeftetSted[]>(() => {
+    const valgte = moeder.length ? moeder : overblik?.valgt ? efterVaegt.filter((s) => s.lag.includes('gods')).slice(0, smal ? 2 : 4) : INGEN_STEDER;
+    return valgte.map((s) => ({ noegle: s.noegle, navn: s.navn, lat: s.lat, lon: s.lon, vaaben: moeder.length ? vaaben.filter((v) => vaabenvalg!.stedSlaegter.get(s.noegle)!.includes(v.slug)) : [] }));
+  }, [moeder, overblik, efterVaegt, smal, vaaben, vaabenvalg]);
+
   // Forbindelsen til et sted regnes fra kortets person, ellers fra læseren selv.
   const fra = person?.id ?? (meId && model?.byId[meId] ? meId : null);
   const fraKreds = useMemo(() => (model && fra ? anekreds(model, fra) : null), [model, fra]);
@@ -144,8 +160,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const personNavn = person && (person.id === meId ? 'Dine' : navnAf(person.id));
   const viserTekst = person ? (person.id === meId ? { egne: 'Dine steder', aner: 'Dine aner', familier: 'Dine aner med familier' }[person.kreds]
     : `${personNavn}${{ egne: '', aner: ': aner', familier: ': aner med familier' }[person.kreds]}`)
-    : valgteNavne.length ? valgteNavne.join(', ') : 'Alle slægter';
-  const ilandsdel = valgtLandsdel?.steder ?? listen;
+    : valgteNavne.length ? valgteNavne.join(', ').replace(/, ([^,]*)$/, ' og $1') : 'Alle slægter';
   const hvad = viserKunGodser ? (ilandsdel.length === 1 ? 'gods' : 'godser') : ilandsdel.length === 1 ? 'sted' : 'steder';
   const tomTekst = steder.length ? undefined : lag.length < KORT_LAG.length ? 'Ingen steder med de valgte lag.' : `Ingen steder kortlagt${periode ? ' i den valgte periode' : ''}.`;
   const aendret = !roligt || lag.length < KORT_LAG.length || !!periode || !visUdenAar || alleSlags || !!landsdel;
@@ -156,15 +171,15 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   return (
     <KortSide
       navn="Kort" smal={smal} aabn={sted}
-      titel={valgtLandsdel?.navn ?? viserTekst}
-      tekst={venter ? 'Indlæser kortlagte steder…' : `${valgtLandsdel && !roligt ? `${viserTekst} · ` : ''}${periode ? `${periode.fra}–${periode.til} · ` : ''}${ilandsdel.length} ${hvad}`}
+      titel={sted?.navn ?? valgtLandsdel?.navn ?? viserTekst}
+      tekst={venter ? 'Indlæser kortlagte steder…' : sted ? [kortStedTalTekst(sted.antalPr), sted.omtrentlig === 'alle' && 'Omtrentlig placering'].filter(Boolean).join(' · ') : `${valgtLandsdel && !roligt ? `${viserTekst} · ` : ''}${periode ? `${periode.fra}–${periode.til} · ` : ''}${ilandsdel.length} ${hvad}`}
       kort={geoFejl && !grund.length ? null : !noget ? <MapFallback height="100%" /> : (
         <Suspense fallback={<MapFallback height="100%" />}>
           <GeoMap
             faelles points={punkter} lag={lag} periode={periode} visUdenAar={visUdenAar} hjemomraadet
             tilpasMaxZoom={roligt ? LANDSDEL_MAX_ZOOM - 0.1 : undefined}
-            personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate}
-            overblik={overblik} onLandsdel={visLandsdel} vaaben={vaaben} stedSlaegter={vaabenvalg?.stedSlaegter} udsnit={flyt}
+            start={smal && roligt ? TELEFONSTART : null} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate}
+            overblik={overblik} loeftede={loeftede} onLandsdel={visLandsdel} vaaben={vaaben} stedSlaegter={vaabenvalg?.stedSlaegter} udsnit={flyt}
             onUdsnit={(bbox, zoom) => setUdsnit({ bbox, zoom })} tomTekst={tomTekst}
             hele={{ bund: periodevaelger, bundHoejde: kortBund(smal, harPeriode), valgt: sted, onSted: (s) => visSted(s) }}
             filtre={
@@ -178,7 +193,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
                 periodepille={smal && harPeriode} periode={periode}
                 udenAar={samling.udenAar} visUdenAar={visUdenAar} onVisUdenAar={(v) => setValg((x) => ({ ...x, visUdenAar: v }))}
                 lag={lag} lagtal={samling.lagtal} onLag={(l) => setValg((v) => ({ ...v, lag: l }))} kunGodser={viserKunGodser}
-                besked={viserKunGodser && <>Kun godser vises her. <button type="button" className="ks-link" onClick={() => vaelg({ alleSlags: true })}>Vis alle slags steder</button></>}
+                besked={viserKunGodser && <>Kun godser vises her. <button type="button" className="ks-link" onClick={() => vaelg({ alleSlags: true })}>Vis også begivenheder</button></>}
               />
             }
             filtreAabne={aaben !== null} onLukFiltre={() => setAaben(null)}
@@ -192,6 +207,12 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
         <KortStedBoks key={sted.noegle} iPanel sted={sted} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate} onLuk={() => setValg((v) => ({ ...v, sted: null }))}
           top={<StedFortaelling sted={sted} model={model} slaegter={slaegter} valgte={person ? [] : slugs} slaegterAf={slaegterAf} fra={fra} kreds={fraKreds} erMig={fra === meId} onPerson={onPickPerson} />} />
       )}
+      {noget && sted && (
+        <>
+          {slaegter.length > 1 && <SlaegterPaaKortet titel="Slægter knyttet til stedet" steder={[sted]} slaegter={slaegter} slaegterAf={slaegterAf} valgte={[]} kunGodser={false} onSlaegt={(slug) => visSlaegter([slug])} />}
+          <INaerheden sted={sted} steder={steder} onSted={(s) => visSted(s)} />
+        </>
+      )}
       {noget && !sted && (
         <>
           {valgtLandsdel && <button type="button" className="ks-link" onClick={visDanmark}>Vis hele Danmark</button>}
@@ -200,8 +221,10 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
               {KREDSE.map(([k, tekst]) => <button key={k} type="button" aria-pressed={person.kreds === k} onClick={() => visPerson(person.id, k)}>{tekst}</button>)}
             </div>
           )}
+          {slugs.length > 1 && vaabenvalg && <HerMoedes steder={moeder} slaegterAf={slaegterAf} stedSlaegter={vaabenvalg.stedSlaegter} slaegter={slaegter} onSted={(s) => visSted(s)} />}
           {kreds ? person?.kreds !== 'egne' && <PersonerPaaKortet steder={ilandsdel} model={model} kreds={kreds} aner={fraKreds} estates={estates ?? INGEN_ESTATES} erMig={person?.id === meId} onPerson={onPickPerson} />
             : slaegter.length > 1 && <SlaegterPaaKortet steder={ilandsdel} slaegter={slaegter} slaegterAf={slaegterAf} valgte={slugs} kunGodser={viserKunGodser} onSlaegt={(slug) => visSlaegter([slug])} />}
+          {person?.kreds !== 'egne' && <BedstBelyste steder={efterVaegt} ejere={ejertal} onSted={(s) => visSted(s)} />}
           {!valgtLandsdel && <PanelListe titel="Landsdele" raekker={landsdelsraekker(landsdele.filter((l) => !l.udland))} />}
           {!valgtLandsdel && <PanelListe titel="Uden for Danmark" raekker={landsdelsraekker(landsdele.filter((l) => l.udland))} />}
           <StederIUdsnittet steder={ilandsdel} udsnit={valgtLandsdel ? null : udsnit?.bbox ?? null} personNavn={navnAf} onPickPerson={onPickPerson} onPickEstate={onPickEstate} />
