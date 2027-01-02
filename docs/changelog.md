@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
+
+Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
+personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
+registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+
 ## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
 
 31 portrætter fra årbøgerne er lagt ind og koblet til personerne: 25 fra DAA 1929 og 6 fra DAA 1948. 13 af dem viser indgiftede hustruer. Billedteksten er skåret fra og bruges som titel.
