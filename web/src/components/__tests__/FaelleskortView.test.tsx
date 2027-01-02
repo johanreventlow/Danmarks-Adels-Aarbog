@@ -233,3 +233,15 @@ it('et menuklik på Kort begynder forfra', () => {
   act(() => navigate('/kort'));
   expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
 });
+
+it('et valg, der ikke flytter kortet, får også sit udsnit tilbage', async () => {
+  vis();
+  tryk('Vis også begivenheder');
+  act(() => kortet.onUdsnit!([8, 54, 15, 58], 6));
+  tryk(/^Viser/);
+  kryds('Ask'); // kortet melder ikke om en flytning her
+  kryds('Birk');
+  act(() => kortet.onUdsnit!([10, 55, 11, 56], 9));
+  act(() => window.history.back());
+  await waitFor(() => expect(kortet.udsnit?.bbox).toEqual([8, 54, 15, 58]));
+});

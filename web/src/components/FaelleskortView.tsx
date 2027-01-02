@@ -46,6 +46,7 @@ const START: Valg = { slugs: [], person: null, linje: null, lag: ALLE_LAG, perio
 /** Historikindgangens eget: hele valget, det viste udsnit og antal valg før dette. Det følger aldrig med i et link. */
 type Indgang = { kort?: Valg; kortUdsnit?: Udsnit; kortSpor?: number; navIndeks?: number } | null;
 const indgang = () => window.history.state as Indgang;
+const huskUdsnit = (kortUdsnit: Udsnit) => window.history.replaceState({ ...window.history.state, kortUdsnit }, '');
 // Uændrede dele beholder deres reference, ellers ville kortet tilpasse sig igen ved hvert valg.
 const laesValg = (gammelt: Valg = START): Valg => {
   const nyt = { ...START, ...(indgang()?.kort ?? laesKortAdresse(window.location.search)) };
@@ -89,6 +90,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
     const v = { ...valg, slugs, person, sted: null, ...nyt };
     ret(valg); // en justering, der venter
     navigate(kortSti(v, meId), { state: { kort: v, kortSpor: (indgang()?.kortSpor ?? 0) + 1 } });
+    if (udsnit) huskUdsnit(udsnit.bbox); // et valg, der ikke flytter kortet, skal også kunne genskabes
   };
   const juster = (nyt: Partial<Valg>) => {
     const v = { ...valg, ...nyt };
@@ -112,7 +114,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
     setUdsnit({ bbox, zoom });
     if (window.location.pathname !== hjemsted.current || (hjem.current && venter)) return;
     if (hjem.current) { setFlyt({ bbox: hjem.current, genskab: true }); hjem.current = null; }
-    else window.history.replaceState({ ...window.history.state, kortUdsnit: bbox }, '');
+    else huskUdsnit(bbox);
   };
   // »Dine aner« står aldrig i adressen, heller ikke når linket kom udefra, eller »Det er mig« blev valgt bagefter.
   useEffect(() => {
