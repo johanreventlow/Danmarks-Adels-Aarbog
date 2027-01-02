@@ -399,6 +399,7 @@ SELECT 'samme_navn ' || count(*) FROM navne n JOIN w ON w.tabel = n.art AND w.id
 SQL
 ```
 
+   Er L3 fortrudt og udgivet igen, tæller de første fire begge udgivelser og er dobbelt så store.
    Er `samme_navn` over 0, har en redaktør oprettet det samme imens. Det er ingen skade. **Læg dem ikke sammen, før de 14 dage er gået:** en sammenlægning spærrer for en fortrydelse.
 
 3. Se som gæst på hjemmesiden: en persons side med et nyt gods, et nyt gods' egen side og en person med et nyt embede.
@@ -487,7 +488,13 @@ psql -X -q -At -v ON_ERROR_STOP=1 -v import_id=$ID -v maal="$(python3 -c 'import
 python3 $S/build_import_manifest.py --tillaeg $L/ark.json --forslag $L/forslag-fortryd.json --ud-mappe $L/pakke-fortryd --fortryd --ark-sha256 $ARK_SUM
 ```
 
-2. Prøv den. Svaret har en linje med `fortryd_preview_sha256`; den skal bruges i trin 3:
+2. Frisk statistik først. Uden den tog fortrydelsen 242 sekunder på kopien og ellers 23:
+
+```sh
+psql -X -q -v ON_ERROR_STOP=1 -f tools/praesensliste-import/analyse.sql
+```
+
+   Prøv den så. Svaret har en linje med `fortryd_preview_sha256`; den skal bruges i trin 3:
 
 ```sh
 Rscript --no-environ $S/apply_reimport.R --tillaeg $L/pakke-fortryd/pakke.json --pakke-sha256 $(shasum -a 256 $L/pakke-fortryd/pakke.json | cut -d' ' -f1) --forventet-maal $L/maal-prod.json --fortryd --dry-run
