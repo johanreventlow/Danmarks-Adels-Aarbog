@@ -7,7 +7,8 @@ type Omtrentlig = 'alle' | 'nogle' | 'ingen';
 
 export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
   antal: number; personer: number; vielser: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
-  egenskaber: KortStedEgenskaber; skyggeM?: number | null };
+  egenskaber: KortStedEgenskaber; skyggeM?: number | null;
+  slugs?: string[] }; // de viste slægter, der har noget på stedet; kun når kortet viser våben
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
 type PeriodeEtiket = 'uden årstal' | 'periode omtrentlig' | null;
@@ -19,7 +20,8 @@ export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { 
 /** Vielsesrækker bygges af kernens kortStedRaekker (samme som webs boks), ikke af mobilens egen gruppering. */
 export type VielseRaekke = Extract<KortRaekke, { art: 'vielse' }> & { etiket: PeriodeEtiket };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
-  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; vielser: VielseRaekke[]; omtrentlig: Omtrentlig };
+  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; vielser: VielseRaekke[]; omtrentlig: Omtrentlig;
+  punkter: GeoPoint[] }; // rækkernes punkter: grundlaget for stedets fortælling
 
 export function stedsnoegle(p: LatLon): string {
   const koordinat = (n: number) => n.toFixed(5).replace(/^-0\.00000$/, '0.00000');
@@ -279,5 +281,5 @@ export function stedetsIndholdFraPunkter(
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(raekkePunkter, model, aux, periode), begivenheder: begivenhedLinjer(raekkePunkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
+    grupper: stedGrupper(raekkePunkter, model, aux, periode), begivenheder: begivenhedLinjer(raekkePunkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId), punkter: raekkePunkter.map(({ punkt }) => punkt) };
 }

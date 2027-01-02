@@ -1,10 +1,12 @@
 # Changelog
 
-## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
+## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
 
-Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
-eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
-databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
+Kortet kan vise en persons egne steder, anernes eller anernes med familier, og »Dine aner« er en genvej. Har man valgt slægter eller aner, står våbnene (op til fire) ved stederne; en slægt uden billede
+får sit begyndelsesbogstav. Et steds panel begynder med »Din forbindelse til …« led for led, hvor formodede led siges med ord, og fortæller, hvad det vil sige, at slægterne mødes der. Et gods viser
+ejerslægterne gennem tiden på en bjælke; huller står som »Ingen ejer oplyst«. Perioden vælges på en tidslinje, og knapperne til århundrede og årstal er der stadig. »Tilbage til det forrige på kortet«
+genskaber valg og udsnit. Reglerne bor i `@daa/core` (`kortHistorie.ts`), så webkortet kan bruge de samme. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`.
+Ingen databaseændring.
 
 ## 2027-01-02 — Stamtræet på web er ét stort træ
 
@@ -26,11 +28,22 @@ web. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-des
 På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
 anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
 
+## 2027-01-02 — Slægtens side og kortet henter kun deres egen slægt (#622, web)
+
+Gæster og medlemmer henter ikke længere hele registret for at se én slægts side eller kort. Siden er typisk klar ca. 1 sekund hurtigere og henter godt 40 % mindre. Databasen afviser stadig kald lige så tit som før,
+når den er travl. Skiftet fra slægtens side til stamtræet er langsommere første gang, indtil stamtræet også er lavet om. Måletal i `docs/superpowers/plans/2027-01-01-flere-slaegter-hentning-622-trin2.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
 Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slægt er valgt. Slægterne er selv med øverst i resultatet med våben og link. »Søg i [slægt]« på slægtens
 side åbner søgningen med slægten valgt, og de samme personer tæller med som på slægtens forside. Besiddelserne følger slægten. En person med et kort navn (»NN«) får en linje, der siger, hvem
 personen er gift med eller barn af. På web står valget i adressen (`/soeg?slaegt=ask,birk`). Trin A1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
+## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
+
+Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 

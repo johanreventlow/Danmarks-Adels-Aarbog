@@ -41,3 +41,19 @@ it('vælger et helt århundrede og kan nulstille hele perioden', () => {
   fireEvent.press(screen.getByRole('button', { name: 'Hele perioden' }));
   expect(onVaelg).toHaveBeenLastCalledWith(null, true);
 });
+
+it('tidslinjen flytter det nærmeste håndtag, og håndtagene kan ikke krydse hinanden', () => {
+  const { onVaelg } = aabn(); // 1590'erne til 1710'erne: 13 årtier, her 10 px hver
+  const linje = screen.getByTestId('tidslinje', { includeHiddenElements: true });
+  const haendelse = (x: number) => ({ nativeEvent: { locationX: x, pageX: x + 16 } });
+  fireEvent(linje, 'layout', { nativeEvent: { layout: { width: 130 } } });
+  fireEvent(linje, 'responderGrant', haendelse(12));
+  fireEvent(linje, 'responderMove', haendelse(51));
+  fireEvent(linje, 'responderRelease', haendelse(51));
+  expect(screen.getByRole('button', { name: 'Fra 1640' })).toBeOnTheScreen();
+  fireEvent(linje, 'responderGrant', haendelse(128));
+  fireEvent(linje, 'responderMove', haendelse(0));
+  fireEvent(linje, 'responderRelease', haendelse(0));
+  fireEvent.press(screen.getByRole('button', { name: 'Vis periode' }));
+  expect(onVaelg).toHaveBeenCalledWith({ fra: 1640, til: 1649 }, true);
+});

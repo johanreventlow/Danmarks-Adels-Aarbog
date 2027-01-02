@@ -846,3 +846,56 @@ describe('det fælles kort med flere slægter', () => {
     expect(soegefelt()).toHaveDisplayValue('');
   });
 });
+
+describe('en persons aner og Tilbage', () => {
+  // Liv (1) ← Conrad (3); Conrad er født på Prøvelund.
+  const anemodel = buildModel({
+    persons: [...model.persons, { ...conrad, born: 1970, died: null }], unions: [{ id: 'f1', p1: '3', p2: null, p2_name: null, year: null }],
+    parentChild: [{ parent: '3', child: '1', union: 'f1' }],
+  });
+  const noegler = () => mockKort.steder.map(({ navn }) => navn).sort();
+  beforeEach(() => useStore.setState({ model: anemodel, meId: '1', geo: { ...EMPTY_GEO, points: [foedsel, gods, kirke, eng, conradsSted], byPerson: { '3': [conradsSted] } } }));
+  const visAner = () => {
+    render(<KortSkaerm fane />);
+    fireEvent.press(screen.getByRole('button', { name: 'Alle slægter ▾' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Dine aner' }));
+  };
+
+  it('»Dine aner« viser læserens og anernes steder, men ikke andres gods', () => {
+    visAner();
+    expect(noegler()).toContain('Prøvelund');
+    expect(noegler()).not.toContain('Prøvegård');
+    expect(screen.getByText(/^Dine aner · /)).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Egne steder' }));
+    expect(noegler()).not.toContain('Prøvelund');
+  });
+
+  it('en valgt linje ryddes, når man skifter fra egne steder til aner', () => {
+    useStore.setState({ model: { ...anemodel, lineage: { ...soegeModel.lineage, byPerson: {} } } });
+    visAner();
+    fireEvent.press(screen.getByRole('button', { name: 'Egne steder' }));
+    iFiltre({ linje: 'lund' });
+    fireEvent.press(screen.getByRole('button', { name: 'Aner' }));
+    expect(noegler()).toContain('Prøvelund');
+    expect(screen.UNSAFE_getByType(KortPiller).props.filtre.linje).toBeNull();
+  });
+
+  it('Tilbage genskaber valget og udsnittet', () => {
+    visAner();
+    act(() => mockKort.onUdsnitAendret([9, 55, 11, 56], 10, true, [10, 55.5]));
+    act(() => mockKort.onStedTryk(stedsnoegle(conradsSted)));
+    expect(mockKort.valgt).toBe(stedsnoegle(conradsSted));
+    fireEvent.press(screen.getByRole('button', { name: 'Tilbage til det forrige på kortet' }));
+    expect(mockKort.valgt).toBeNull();
+    expect(mockFlyvTil).toHaveBeenLastCalledWith(55.5, 10, 10);
+    fireEvent.press(screen.getByRole('button', { name: 'Tilbage til det forrige på kortet' }));
+    expect(noegler()).toContain('Prøvegård');
+    expect(screen.queryByRole('button', { name: 'Tilbage til det forrige på kortet' })).toBeNull();
+  });
+
+  it('uden et udgangspunkt er der ingen genvej til aner', () => {
+    useStore.setState({ meId: null });
+    render(<KortSkaerm fane />);
+    expect(screen.queryByRole('button', { name: 'Alle slægter ▾' })).toBeNull();
+  });
+});

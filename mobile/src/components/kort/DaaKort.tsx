@@ -7,7 +7,7 @@ import { Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 import { Body, BtnLabel } from '../Typography';
 import { KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
 import { daaKortHtml } from './daaKortHtml';
-import { kodTilKort, laesFraKort, type FraKort, type KortOverblik, type TilKort } from './daaKortProtokol';
+import { kodTilKort, laesFraKort, type FraKort, type KortOverblik, type KortVaaben, type TilKort } from './daaKortProtokol';
 
 type Udsnit = Extract<FraKort, { t: 'udsnit' }>;
 type KameraKommando = Extract<TilKort, { t: 'flyvTil' | 'visUdsnit' }>;
@@ -15,13 +15,14 @@ type KameraKommando = Extract<TilKort, { t: 'flyvTil' | 'visUdsnit' }>;
 type DaaKortProps = {
   steder: KortSted[];
   overblik: KortOverblik | null;
+  vaaben?: (KortVaaben & { slug: string })[];
   valgt: string | null;
   minPlacering: Extract<TilKort, { t: 'placering' }>['her'];
   bundPadding: number;
   onStedTryk(noegle: string): void;
   onKlyngeTryk(noegler: string[]): void;
   onLandsdelTryk(id: string): void;
-  onUdsnitAendret(bbox: Udsnit['bbox'], zoom: number, bruger: boolean): void;
+  onUdsnitAendret(bbox: Udsnit['bbox'], zoom: number, bruger: boolean, center?: Udsnit['center']): void;
 };
 
 export type DaaKortRef = {
@@ -29,8 +30,10 @@ export type DaaKortRef = {
   visUdsnit(steder: { lat: number; lon: number }[], bund?: number, minZoom?: number): void;
 };
 
+const INGEN_VAABEN: NonNullable<DaaKortProps['vaaben']> = [];
+
 export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
-  steder, overblik, valgt, minPlacering, bundPadding, onStedTryk, onKlyngeTryk, onLandsdelTryk, onUdsnitAendret,
+  steder, overblik, vaaben = INGEN_VAABEN, valgt, minPlacering, bundPadding, onStedTryk, onKlyngeTryk, onLandsdelTryk, onUdsnitAendret,
 }, ref) {
   const webView = useRef<WebView<{}>>(null);
   const klar = useRef(false);
@@ -51,7 +54,7 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
     if (klar.current) webView.current?.postMessage(kodTilKort(besked));
   }, []);
 
-  const sendSteder = useCallback((nyeSteder: KortSted[], nytOverblik: KortOverblik | null) => {
+  const sendSteder = useCallback((nyeSteder: KortSted[], nytOverblik: KortOverblik | null, slugs: readonly string[]) => {
     if (!klar.current) return;
     const skygger = kortSkygger(nyeSteder.filter((s) => !s.daempet));
     send({
@@ -60,11 +63,23 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
       // Forklaringen vises, når et sted er tegnet hult (omtrentlig placering).
       forklaring: nyeSteder.some(({ egenskaber: { variant } }) => variant === 'hul' || variant === 'graa-hul'),
       skygger, skyggeForklaring: skygger.length > 0, overblik: nytOverblik,
-      steder: nyeSteder.map(({ egenskaber, lat, lon }) => ({ ...egenskaber, lat, lon })),
+      steder: nyeSteder.map(({ egenskaber, lat, lon, slugs: her }) => ({
+        ...egenskaber, lat, lon, ...Object.fromEntries(slugs.flatMap((s, i) => (her?.includes(s) ? [[`v${i}`, true]] : []))),
+      })),
     });
   }, [send]);
 
-  useEffect(() => { sendSteder(steder, overblik); }, [sendSteder, steder, overblik]);
+  const slugliste = vaaben.map(({ slug }) => slug).join(',');
+  const slugs = useMemo(() => (slugliste ? slugliste.split(',') : []), [slugliste]);
+  // Kun når der er våben, eller når de lige er slået fra.
+  const harSendtVaaben = useRef(false);
+  const sendVaaben = useCallback(() => {
+    if (vaaben.length === 0 && !harSendtVaaben.current) return;
+    harSendtVaaben.current = vaaben.length > 0;
+    send({ t: 'vaaben', vaaben: vaaben.map(({ navn, uri }) => ({ navn, uri })) });
+  }, [send, vaaben]);
+  useEffect(() => { sendVaaben(); }, [sendVaaben]);
+  useEffect(() => { sendSteder(steder, overblik, slugs); }, [sendSteder, steder, overblik, slugs]);
   useEffect(() => { send({ t: 'valgt', noegle: valgt }); }, [send, valgt]);
   useEffect(() => { send({ t: 'placering', her: minPlacering }); }, [send, minPlacering]);
 
@@ -128,7 +143,8 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
       klar.current = true;
       clearTimeout(klarTimer.current);
       setIndlaesningsfejl(false);
-      sendSteder(steder, overblik);
+      sendVaaben();
+      sendSteder(steder, overblik, slugs);
       send({ t: 'valgt', noegle: valgt });
       send({ t: 'placering', her: minPlacering });
       if (fastPadding.current !== null) send({ t: 'padding', bund: fastPadding.current });
@@ -159,7 +175,7 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
           if (!besked.bruger) break;
         }
         sidsteUdsnit.current = besked;
-        onUdsnitAendret(besked.bbox, besked.zoom, besked.bruger);
+        onUdsnitAendret(besked.bbox, besked.zoom, besked.bruger, besked.center);
         break;
     }
   };
