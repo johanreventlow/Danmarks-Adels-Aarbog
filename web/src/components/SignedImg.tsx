@@ -3,7 +3,6 @@
 // fik et brudt billede. Ved en indlæsningsfejl signeres stien én gang forfra (fornyUrl); lykkes det ikke, eller
 // fejler også den nye URL, kaldes kalderens onError som før.
 import { useEffect, useRef, useState, type ImgHTMLAttributes, type SyntheticEvent } from 'react';
-import { fornyUrl } from '../data/media';
 
 export function SignedImg({ src, onError, ...rest }: ImgHTMLAttributes<HTMLImageElement>) {
   const [aktuel, setAktuel] = useState(src);
@@ -26,7 +25,7 @@ export function SignedImg({ src, onError, ...rest }: ImgHTMLAttributes<HTMLImage
     }
     setFornyetFor(src);
     const original = src;
-    void fornyUrl(aktuel).then(
+    void import('../data/media').then((m) => m.fornyUrl(aktuel)).then( // kun ved fejl, så koden ikke er i appens fil
       (ny) => {
         if (srcRef.current !== original) return; // kalderen har skiftet billede imens
         if (ny && ny !== aktuel) setAktuel(ny);

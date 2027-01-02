@@ -52,16 +52,88 @@ describe('adresserne er appens egne', () => {
 test('slægtssidens indledning hentes uden et eneste kald mere', async () => {
   t.spoergIndledning('/slaegt/reventlow', '');
   const tidlige = kald();
-  expect(tidlige).toHaveLength(2);
+  expect(tidlige.filter((u) => !u.startsWith('slaegt?'))).toHaveLength(2);
   const { fetchAbout } = await import('../public');
   expect(await fetchAbout()).toEqual({ rows: [], lineageRows: [] });
   expect(kald()).toEqual(tidlige);
 });
 
-test.each(['/slaegt/ask', '/slaegt/ask/stamtrae'])('%s, en slægt koden ikke kender: kun slægtslisten, og appen spørger ikke igen', async (sti) => {
-  t.spoergTidligt(sti, '');
-  expect(kald()).toEqual([]);
+describe('slægtens side og kort: kun slægtens udsnit (#622 punkt 1b)', () => {
+  const LISTE = [[1, 'reventlow'], [2, 'ask']].map(([id, slug]) => ({ id, slug, navn: slug, sorteringsnavn: slug, status: 'active' }));
+  const UDSNIT = { version: 1, slaegter: [], kant: [], personer: [], familiemedlemmer: [], koordinater: [], samme_som: [], postmarkeringer: [], skilsmisser: tomEvidens, foedenavne: tomEvidens,
+    adelsnavne: tomEvidens, foraeldre_ukendt: { ...tomEvidens, henvisninger: [] } };
+  const udsnit = () => kald().filter((u) => u.startsWith('rpc/public_slaegt_udsnit'));
+  const somAppen = async (slaegtId: string) => { // i den orden, siden gør det
+    const { hentSlaegtRaekker } = await import('../slaegtRaekker');
+    expect(await hentSlaegtRaekker()).toEqual(LISTE);
+    const { hentUdsnit } = await import('../udsnit');
+    const { fetchBesiddelseSlaegter } = await import('../public');
+    const [u] = await Promise.all([hentUdsnit({ slaegtId }), fetchBesiddelseSlaegter()]);
+    expect(u).toHaveProperty('udsnit');
+  };
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('/slaegt?') ? json(LISTE) : String(url).includes('public_slaegt_udsnit') ? json(UDSNIT)
+      : String(url).includes('public_besiddelse_slaegter') ? json({ besiddelser: [] }) : svar(String(url))));
+  });
+  test.each([['/slaegt/reventlow', '', '1'], ['/slaegt/reventlow/besiddelser', '?visning=kort', '1'], ['/slaegt/ask', '', '2'], ['/slaegt/ask/besiddelser', '?visning=kort', '2']])(
+    '%s%s: appen spørger ikke om mere end skrivemåderne, og udsnittet hentes én gang', async (sti, soeg, id) => {
+      t.spoergIndledning(sti, soeg);
+      t.spoergTidligt(sti, soeg);
+      await somAppen(id);
+      const alle = kald();
+      expect(new Set(alle).size).toBe(alle.length);
+      expect(udsnit()).toEqual([`rpc/public_slaegt_udsnit?p_slaegt_id=${id}`]);
+      expect(alle.filter((u) => /public_slaegt_(personer|familier)|coordinates|^estate/.test(u))).toEqual([]);
+      const pins = alle.filter((u) => u.startsWith('feed_pin'));
+      expect(pins).toHaveLength(soeg ? 0 : 1);
+      const { hentUdsnit } = await import('../udsnit');
+      await hentUdsnit({ slaegtId: id }); // næste gang spørger appen selv
+      expect(udsnit()).toHaveLength(2);
+    });
+  test('appen er hurtigst: den venter på startfilens udsnit og spørger ikke selv', async () => {
+    let slip!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { slip = r; }));
+    t.spoergIndledning('/slaegt/ask', '');
+    t.spoergTidligt('/slaegt/ask', '');
+    const mig = t.hentMedTidlige(`${REST}rpc/public_slaegt_udsnit?p_slaegt_id=2`, med('test-attrap'));
+    slip(json(LISTE));
+    expect(await (await mig).json()).toMatchObject({ version: 1 });
+    expect(udsnit()).toHaveLength(1);
+  });
+  test.each([['står ikke i listen', async () => json(LISTE.slice(0, 1))], ['ikke udgivet', async () => json(LISTE.map((s) => ({ ...s, status: 'inactive' })))], ['listen fejler', async () => json({}, 500)], ['nettet fejler', async () => { throw new TypeError('net'); }]])(
+    '%s: intet udsnit', async (_navn, listen) => {
+      fetchMock.mockImplementation(async (url) => (String(url).includes('/slaegt?') ? listen() : svar(String(url))));
+      t.spoergIndledning('/slaegt/ask', '');
+      t.spoergTidligt('/slaegt/ask', '');
+      await new Promise((r) => setTimeout(r, 5));
+      expect(kald()).toHaveLength(1);
+    });
+});
+
+test('startfilens slægtsliste hænger: når appen selv henter den, venter udsnittet ikke længere', async () => {
+  const LISTEN = `${REST}slaegt?select=id%2Cslug%2Cnavn%2Csorteringsnavn%2Cstatus&order=id.asc&offset=0&limit=1000`;
+  let lister = 0;
+  fetchMock.mockImplementation((url) => (String(url).includes('/slaegt?') && ++lister === 1 ? new Promise(() => {}) : Promise.resolve(json([]))));
+  t.spoergIndledning('/slaegt/ask', '');
+  t.spoergTidligt('/slaegt/ask', '');
+  void t.hentMedTidlige(LISTEN, med('test-attrap')); // appens første spørgsmål får startfilens svar, der aldrig kommer
+  const mig = t.hentMedTidlige(`${REST}rpc/public_slaegt_udsnit?p_slaegt_id=2`, med('test-attrap'));
+  expect(await Promise.race([mig.then(() => 'svar'), new Promise((r) => setTimeout(() => r('venter'), 20))])).toBe('venter');
+  await t.hentMedTidlige(LISTEN, med('test-attrap')); // »Prøv igen«
+  expect((await t.hentMedTidlige(`${REST}rpc/public_slaegt_udsnit?p_slaegt_id=2`, med('test-attrap'))).status).toBe(200);
+});
+test.each(['active', 'historical', 'inactive', 'afventer', ''])('status »%s«: startfilen og appen er enige om, hvad der er udgivet', async (status) => {
+  const { erUdgivetSlaegt } = await import('@daa/core');
+  fetchMock.mockImplementation(async (url) => json(String(url).includes('/slaegt?') ? [{ id: 2, slug: 'ask', navn: 'Ask', status }] : []));
+  t.spoergIndledning('/slaegt/ask', '');
+  t.spoergTidligt('/slaegt/ask', '');
+  await new Promise((r) => setTimeout(r, 5));
+  expect(kald().some((u) => u.includes('public_slaegt_udsnit'))).toBe(erUdgivetSlaegt(status));
+});
+
+test.each(['/slaegt/ask/stamtrae', '/slaegt/ask/besiddelser'])('%s, en slægt koden ikke kender: kun slægtslisten, og appen spørger ikke igen', async (sti) => {
   t.spoergIndledning(sti, '');
+  t.spoergTidligt(sti, '');
   const tidlige = kald();
   expect(tidlige).toHaveLength(1);
   const { hentSlaegtRaekker } = await import('../slaegtRaekker');
