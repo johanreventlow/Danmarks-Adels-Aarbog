@@ -5,12 +5,12 @@ import type { Maerke, SoegFiltre, SoegResultat } from '@daa/core';
 
 // Søgningen afløser alfabet-bladringen, så snart der er et søgeord eller en afgrænsning.
 export function soegerAktivt(f: SoegFiltre): boolean {
-  return f.q.trim() !== '' || f.type !== 'alt' || f.linje != null || f.fra != null || f.til != null;
+  return f.q.trim() !== '' || f.type !== 'alt' || f.slaegter.length > 0 || f.linje != null || f.fra != null || f.til != null;
 }
 
-// Antal valgte afgrænsninger (»Afgræns (2 valgt)«), som web: linje, fra, til og type ≠ alt.
+// Antal valgte afgrænsninger (»Afgræns (2 valgt)«), som web: slægter, linje, fra, til og type ≠ alt.
 export function antalAfgraensninger(f: SoegFiltre): number {
-  return [f.linje, f.fra, f.til, f.type !== 'alt' || null].filter((x) => x != null).length;
+  return [f.slaegter.length || null, f.linje, f.fra, f.til, f.type !== 'alt' || null].filter((x) => x != null).length;
 }
 
 // Navnet delt i stykker, hvor de bogstavret genfundne søgeord er markeret (web's Fremhaev).
@@ -39,7 +39,9 @@ export function visGodser(f: SoegFiltre, res: SoegResultat): boolean {
 export function statusTekst(f: SoegFiltre, res: SoegResultat): string {
   const p = res.personer.length;
   const g = res.godser.length;
+  const s = res.slaegter.length;
   const dele = [
+    s > 0 && `${s} ${s === 1 ? 'slægt' : 'slægter'}`,
     visPersoner(f) && (p > 0 || f.type === 'personer') && `${p} ${p === 1 ? 'person' : 'personer'}`,
     visGodser(f, res) && `${g} ${g === 1 ? 'besiddelse' : 'besiddelser'}`,
   ].filter(Boolean).join(' · ') || 'Ingen resultater';
