@@ -1,6 +1,7 @@
 import type { AarSpaend, Periode } from '@daa/core';
 import type { CSSProperties } from 'react';
 import { T } from '../theme';
+import { Tidslinje } from './Tidslinje';
 
 const kontrol = (aktiv = false): CSSProperties => ({
   minHeight: 44, padding: '0 10px', font: 'inherit', borderRadius: 8,
@@ -51,6 +52,7 @@ export function PeriodeVaelger({ spaend, periode, onPeriode, udenAar, visUdenAar
       fontFamily: T.sans, fontSize: 13,
     }}>
       <legend style={{ padding: 0, fontWeight: 600 }}>Periode</legend>
+      <Tidslinje spaend={spaend} fra={fra} til={til} onPeriode={onPeriode} />
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <label>
           Fra{' '}

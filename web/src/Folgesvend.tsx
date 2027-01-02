@@ -62,6 +62,7 @@ const AboutView = lavSide(SIDER.about, (m) => m.AboutView);
 const BookmarksView = lavSide(SIDER.bookmarks, (m) => m.BookmarksView);
 const MinSide = lavSide(SIDER.minSide, (m) => m.MinSide);
 const OverviewMapView = lavSide(SIDER.kort, (m) => m.OverviewMapView);
+const FaelleskortView = lavSide(SIDER.faelleskort, (m) => m.FaelleskortView);
 const PresensView = lavSide(SIDER.praesens, (m) => m.default);
 const SoegView = lavSide(SIDER.soeg, (m) => m.SoegView);
 
@@ -526,7 +527,7 @@ export default function Folgesvend() {
   // Besiddelserne hentes, når læseren kommer til en side, der viser dem (#622): forsiden, slægtssiden, besiddelser og
   // søgning. En fejl giver en tom liste til feedet, men besiddelsessiderne siger fejlen og kan prøve igen. Et ukendt id i
   // adressen siges på siden (fase 7b), ikke ved et tavst skift til listen.
-  const viserEstates = (mode === 'kort' && slaegter.length > 1) || mode === 'home' || mode === 'about' || mode === 'estates' || mode === 'soeg';
+  const viserEstates = (mode === 'kort' && slaegter.length > 1) || mode === 'faelleskort' || mode === 'home' || mode === 'about' || mode === 'estates' || mode === 'soeg';
   // Kaldet er i gang: `estates` er stadig null, hvis læseren skifter væk og tilbage imens.
   const estatesHentesRef = useRef(false);
   useEffect(() => {
@@ -971,7 +972,7 @@ export default function Folgesvend() {
   const geoHoererTil = !kreds || geoFor === kreds.loadGeo;
   const saetKredsGeo = kredsen.saetGeo, saetUdsnitGeo = udsnitAf.saetGeo;
   useEffect(() => {
-    const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
+    const needsGeo = mode === 'kort' || mode === 'faelleskort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
     if (!needsGeo || !sideModel || geoHentetForRef.current === sideModel.loadGeo || geoLandet.has(sideModel.loadGeo)) return;
     const { loadGeo } = sideModel;
     geoHentetForRef.current = loadGeo;
@@ -1209,7 +1210,8 @@ export default function Folgesvend() {
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>)
             : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
-            : mode === 'kort' && udsnitAf.tilstand !== 'findesIkke' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
+            : mode === 'kort' && udsnitAf.tilstand !== 'findesIkke' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} onFaelleskort={() => goToMode('faelleskort')} />
+            : mode === 'faelleskort' ? <FaelleskortView model={model} slaegter={slaegter} estates={estatesVist} estatesFejl={estatesFejl} meId={meCanon} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' && sideSlaegt && model && !harPraesens(sideSlaegt) ? (
               <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                 <Tilstand helSide etiket="Findes ikke" titel="Slægten har ingen præsensliste"

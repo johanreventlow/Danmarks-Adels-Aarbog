@@ -93,7 +93,6 @@ describe('gamle stier omdirigeres', () => {
     ['/stamtrae', '/slaegt/reventlow/stamtrae', 'tree'],
     ['/about', '/slaegt/reventlow', 'about'],
     ['/estates', '/slaegt/reventlow/besiddelser', 'estates'],
-    ['/kort', '/slaegt/reventlow/besiddelser?visning=kort', 'kort'],
     // Fra før fase 7a (»Godser« → »Besiddelser«): én omdirigering.
     ['/slaegt/reventlow/godser', '/slaegt/reventlow/besiddelser', 'estates'],
     ['/gods/7', '/besiddelse/7', 'estates'],
@@ -200,4 +199,9 @@ describe('flere slægter', () => {
     expect(parseFolgesvendPath('/stamtrae', '?fokus=7', [FLERE[1]])).toMatchObject({ slaegt: 'reventlow', omdiriger: expect.any(String) });
     expect(parseFolgesvendPath('/stamtrae', '', FLERE).omdiriger).toBe('/slaegt/reventlow/stamtrae');
   });
+});
+
+it('/kort er det fælles kort og omdirigeres ikke', () => {
+  expect(parseFolgesvendPath('/kort')).toMatchObject({ mode: 'faelleskort', slaegt: null });
+  expect(parseFolgesvendPath('/kort').omdiriger).toBeFalsy();
 });

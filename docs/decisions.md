@@ -15,6 +15,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Samme regler som for 2018-20 (2026-11-24):** synlige med status »ukendt« rettighed, skjult når ikke alle afbildede er koblet, og skjult for gæster, når personen ikke er
   offentlig. Alle findes igen på `original_filnavn LIKE 'daa-1929-s%'` og `'daa-1948-s%'`.
 - **Koblingen sker på bogens postnøgle,** og ægtefæller uden egen post findes gennem den, de er gift med, og deres årstal i stamtavlen. Passer årene ikke, spørger programmet.
+  Basen har intet dødsår på de indgiftede fra de to importer, så alle 13 blev koblet på navn i en svarfil (`database-historik.md` §144).
 - **Kun plancher på allowlisten.** Plancherne har intet sidetal, så kreditlinjen siger »planche ved s. N«. De 6 våbentavler er ikke med.
 - **Samme indlæsningsprogram** (`R/billeder-2018-20-load.R`) læser nu også andre udgavers manifest. Billeder, liste og manifest ligger kun i det private kilderepo.
 
