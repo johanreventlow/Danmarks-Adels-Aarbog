@@ -645,6 +645,27 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(within(h).queryByLabelText('Bogen siger dette (rettet læsning)')).toBeNull();
   });
 
+  // R40-03: markeringen modsiger registrerede forældre, så der spørges først.
+  test.each([['har forældre', ['Anna Eksempel', 'Bent Eksempel'], true], ['er uden forældre', [], false]])(
+    'står under Familie; når personen %s, spørges der: %#', async (_navn, navne, spoerger) => {
+      mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [
+        { familyId: '-20', rolle: 'barn', konfidens: null, foraeldre: navne.map((navn, i) => ({ personId: String(-30 - i), navn })) }] });
+      render(<Redaktion />);
+      const g = (await screen.findByText('Markér'), gruppe('Forældre ukendt'));
+      expect(screen.getByText('Familie', { selector: 'div' }).compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      vaelgBog(g); bogensOrd(g);
+      fireEvent.change(side(g), { target: { value: '97' } });
+      fireEvent.click(within(g).getByText('Markér'));
+      if (spoerger) {
+        const d = await screen.findByRole('dialog', { name: 'Personen har allerede forældre. Markér alligevel?' });
+        expect(d.textContent).toContain('Anna Eksempel og Bent Eksempel');
+        expect(mocks.submitChange).not.toHaveBeenCalled();
+        fireEvent.click(within(d).getByRole('button', { name: 'Markér alligevel' }));
+      }
+      await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+      expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'markerForaeldreUkendt', subjektId: '-1559' });
+    });
+
   test('øvetilstand vises og forsvinder i LIVE (dryRun trådes igennem)', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering());
     const g = await fu();
