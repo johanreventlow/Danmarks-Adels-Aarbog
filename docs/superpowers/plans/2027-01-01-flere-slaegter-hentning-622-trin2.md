@@ -288,11 +288,23 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 ### Opgave 10: Samlet kontrol
 
-- [ ] Alle web- og core-tests, `tsc`, byggetesten, `test-udsnit-622.sh` og alle e2e. Kør ikke web-testene i to dele samtidig med e2e; det gav seks falske fejl 2/1.
+- [x] Alle web- og core-tests, `tsc`, byggetesten, `test-udsnit-622.sh` og alle e2e. Kør ikke web-testene i to dele samtidig med e2e; det gav seks falske fejl 2/1.
 - [x] Gentag målingen ovenfor på en lokal kopi, og kræv 0 forskelle uden mærke. 2/1, den færdige kode, gæstens data: 3.236 personer i seks slægter som midte i fire opsætninger, 111.962 kort: 0 mangler, 0 for meget, 0 forkerte antal, 0 flyttet; 295 antal vises først, når resten er hentet.
-- [ ] PR B `[MÅ MERGES]` med mobil-linje og uafhængigt review (Opus, high), særligt om skiftet og den ventende handling.
+- [x] PR B `[MÅ MERGES]` med mobil-linje og uafhængigt review (Opus, high), særligt om skiftet og den ventende handling.
 - [ ] Når databasen er fri: prøveudgave, og gennemgå mindst ti skift mellem slægter som gæst og som redaktør. Mål åbningen af træet for Reventlow og Ahlefeldt, gammel og ny skiftevis, til træet er tegnet.
 - [ ] Efter merge: 100 åbninger af hver af de fire sider. Skriv tallene i #622, `docs/changelog.md` og her, og opdatér `docs/decisions.md` 2026-12-25 om, hvad der stadig venter.
+
+**Efter del 2 (PR #1055), målt 2/1-2027** i prod som gæst, den gamle (main `97dc17fc2`) og den nye udgave (`4b7a63fa9`) åbnet skiftevis, 12 gange hver pr. træ, mens Mac'en var vågen:
+
+| Stamtræ og udgave | Typisk klar | 75 % | Aldrig klar (20 s) | Åbninger med `57014` | Alt hentet |
+|---|---|---|---|---|---|
+| Ahlefeldt, gammel | 2,9 s | 3,3 s | 1 | 1 | 3,9 s |
+| Ahlefeldt, ny | 1,8 s | 2,3 s | 0 | 4 | 5,3 s |
+| Reventlow, gammel | 2,9 s | 3,4 s | 3 | 4 | 4,0 s |
+| Reventlow, ny | 1,8 s | 3,4 s | 0 | 3 | 5,2 s |
+
+Afvisninger i baggrunden skjuler ikke længere træet. Prisen er, at hele registret lander 1,2-1,4 s senere. 12 åbninger er for få til at sammenligne sjældne fejl sikkert. En første måling samme dag gav samme retning, men er kasseret, fordi
+Mac'en sov undervejs (`pmset -g log`); brug `caffeinate -is`, og hold låget åbent. Som redaktør er der ikke målt: det kræver projektejerens login.
 
 ## Færdigt, når
 
