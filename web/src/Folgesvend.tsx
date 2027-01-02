@@ -352,10 +352,10 @@ export default function Folgesvend() {
   const slaegtNavne = useMemo(() => Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : []))), [slaegter]);
   const kunSynlige = useCallback(<M extends FamilieModel>(m: M): M =>
     medSynligeSlaegter(m, synlige ?? kunStandard(m), slaegtNavne), [synlige, slaegtNavne]);
-  // Slægtens side og kort viser kun slægtens udsnit (#622 punkt 1b); redaktøren og alle andre sider bruger hele registret. Det gør de også, når det
+  // Slægtens side og kort viser kun slægtens udsnit (#622 punkt 1b), også for redaktøren; alle andre sider bruger hele registret. Det gør de også, når det
   // allerede er hentet, når der kun er én slægt, og når slægtslisten fejlede, så der intet id er at spørge med.
   const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
-  const udsnitsside = !ukendt && !sessionFejl && !erRedaktoer && !slaegtsliste.fejl && (parsed.mode === 'about' || parsed.mode === 'kort');
+  const udsnitsside = !ukendt && !sessionFejl && !slaegtsliste.fejl && (parsed.mode === 'about' || parsed.mode === 'kort');
   const slaegtskendt = slaegterKendt && !skifterBruger;
   const udsnitAf = useUdsnit({
     slaegtId: udsnitsside && slaegter.length > 1 ? sideSlaegt?.id ?? null : null, venter: udsnitsside && !slaegtskendt, harModel: raaModel !== null,
@@ -501,10 +501,11 @@ export default function Folgesvend() {
   traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
-  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side.
+  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side,
+  // heller ikke når hele registret lander i baggrunden, mens et udsnit vises.
   const nyeIder = udsnit?.canonicalIdById;
   if (nyeIder && Object.keys(nyeIder).some((id) => udsnitsIder[id] !== nyeIder[id])) setUdsnitsIder({ ...udsnitsIder, ...nyeIder });
-  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? udsnitsIder);
+  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, udsnit ? udsnitsIder : model?.canonicalIdById ?? udsnitsIder);
   const saveOrPrompt = useCallback(
     (id: string) => { if (bookmarks.canSave) bookmarks.toggle(id); else setLoginOpen(true); },
     [bookmarks],
@@ -1022,9 +1023,10 @@ export default function Folgesvend() {
     setBaggrundFejlede(true);
     bestiltRef.current = false;
   }, [err, modelSynlig]);
-  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
+  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Redaktørens personsider bruger den
+  // også; derfor hentes den, når slægtens side er færdig, og ikke først ved hendes klik, men heller ikke samtidig med sidens egne tunge kald. Efter de to effekter ovenfor,
   // så en glemt model kun hentes én gang.
-  const modelIBaggrund = !!kreds && sidenVist && !!meId;
+  const modelIBaggrund = (!!kreds && sidenVist && !!meId) || (erRedaktoer && !!udsnit && !manglerEstateSlaegter);
   useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
   // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
@@ -1110,7 +1112,7 @@ export default function Folgesvend() {
     );
   }
   // Præsenslisten findes kun for slægter med et præsensskema; standardslægten har altid haft siden.
-  const harPraesens = (s: Slaegt) => s.slug === STANDARD_SLAEGT || (s.id != null && !!model?.presensSlaegter?.includes(s.id));
+  const harPraesens = (s: Slaegt) => s.slug === STANDARD_SLAEGT || (s.id != null && !!sideModel?.presensSlaegter?.includes(s.id));
   const visPersonSlaegter = visFokus && visModel ? personSlaegter(visModel, visFokus, slaegter) : [];
   const praesensSlug = visPersonSlaegter.length === 0 ? STANDARD_SLAEGT : visPersonSlaegter.find((s) => harPraesens(s.slaegt))?.slaegt.slug ?? null;
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.

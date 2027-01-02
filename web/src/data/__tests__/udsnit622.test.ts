@@ -1,5 +1,5 @@
 // #622 punkt 1b, trin 1, opgave 7: bygger web den samme model af et udsnit som af hele registret? Svarene er databasens egne
-// (tests/fixtures/udsnit-622.json, skrevet og kontrolleret af tests/sql/test-udsnit-622.sh); testpersonerne står i tests/sql/fixtures/udsnit-622-data.sql.
+// (tests/fixtures/udsnit-622.json og -redaktoer.json, skrevet og kontrolleret af tests/sql/test-udsnit-622.sh); testpersonerne står i tests/sql/fixtures/udsnit-622-data.sql.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -23,35 +23,52 @@ type Fil = {
   besiddelser: { estate_id: number; slaegter: number[] }[]; fuld: FuldRaekker; opslag: Record<string, number | null>;
   svar: (Pladser & { slaegter: number[]; kant: number[] })[];
 };
-const fil = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../tests/fixtures/udsnit-622.json'), 'utf8')) as Fil;
-const { fuld } = fil;
+// Hvad én læser får: gæstens svar prøves grundigt nedenfor, redaktørens på slægternes sider (sidst i filen).
+function laes(navn: string) {
+  const fil = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../tests/fixtures', navn), 'utf8')) as Fil;
+  const { fuld } = fil;
 
-// Pladserne i `fuld` tilbage til rækker.
-const hent = (p: Pladser, kilde: unknown): unknown => Object.fromEntries(Object.entries(p).map(([k, v]) => {
-  const her = (kilde as Record<string, unknown>)[k];
-  return [k, Array.isArray(v) ? v.map((i) => (her as unknown[])[i]) : hent(v, her)];
-}));
-const svar = fil.svar.map(({ slaegter, kant, ...p }) => ({ raekker: hent(p, fuld) as Raekker, slaegter: slaegter?.map(String), kant: new Set(kant?.map(String)) }));
-const spoerg = (navn: string) => { const i = fil.opslag[navn]; return i == null ? null : svar[i]; };
+  // Pladserne i `fuld` tilbage til rækker.
+  const hent = (p: Pladser, kilde: unknown): unknown => Object.fromEntries(Object.entries(p).map(([k, v]) => {
+    const her = (kilde as Record<string, unknown>)[k];
+    return [k, Array.isArray(v) ? v.map((i) => (her as unknown[])[i]) : hent(v, her)];
+  }));
+  const svar = fil.svar.map(({ slaegter, kant, ...p }) => ({ raekker: hent(p, fuld) as Raekker, slaegter: slaegter?.map(String), kant: new Set(kant?.map(String)) }));
+  const spoerg = (navn: string) => { const i = fil.opslag[navn]; return i == null ? null : svar[i]; };
 
-const synlige = new Set(fil.slaegter.map((s) => String(s.id)));
-const slaegtNavne = Object.fromEntries(fil.slaegter.map((s) => [String(s.id), s.navn]));
-// Som loadModel og Folgesvend: de små fælles tabeller hentes altid helt, og linjer i slægter, gæsten ikke ser, tages ud.
-const bygAlt = (r: Raekker) => bygModel({
-  persons: r.personer, members: r.familiemedlemmer, extIds: r.koordinater.map(coordinateRowToExtId), lineageRows: fuld.linjer, schemes: fuld.skemaer,
-  schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder,
-  ...evidensRaekker(r), foraeldreUkendt: hele.foraeldreUkendt(r), udenLinje: r.slaegter_uden_linje,
-}, { collapse: true });
-const byg = (r: Raekker): Model => medSynligeSlaegter(bygAlt(r).model, synlige, slaegtNavne);
-const hele = {
-  foraeldreUkendt: ({ foraeldre_ukendt: f }: Raekker) => ({ facts: f.fakta, conclusions: f.konklusioner, assertions: f.paastande, citations: f.henvisninger }),
-};
+  const synlige = new Set(fil.slaegter.map((s) => String(s.id)));
+  const slaegtNavne = Object.fromEntries(fil.slaegter.map((s) => [String(s.id), s.navn]));
+  // Som loadModel og Folgesvend: de små fælles tabeller hentes altid helt, og linjer i slægter, gæsten ikke ser, tages ud.
+  const bygAlt = (r: Raekker) => bygModel({
+    persons: r.personer, members: r.familiemedlemmer, extIds: r.koordinater.map(coordinateRowToExtId), lineageRows: fuld.linjer, schemes: fuld.skemaer,
+    schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder,
+    ...evidensRaekker(r), foraeldreUkendt: hele.foraeldreUkendt(r), udenLinje: r.slaegter_uden_linje,
+  }, { collapse: true });
+  const byg = (r: Raekker): Model => medSynligeSlaegter(bygAlt(r).model, synlige, slaegtNavne);
+  const hele = {
+    foraeldreUkendt: ({ foraeldre_ukendt: f }: Raekker) => ({ facts: f.fakta, conclusions: f.konklusioner, assertions: f.paastande, citations: f.henvisninger }),
+  };
 
-const model = byg(fuld);
-const modeller = svar.map((s) => byg(s.raekker));
-const kanon = (m: Model, id: string) => m.canonicalIdById?.[id] ?? id;
-const ider = (r: Raekker) => r.personer.map((p) => String(p.id));
-
+  const model = byg(fuld);
+  const modeller = svar.map((s) => byg(s.raekker));
+  const kanon = (m: Model, id: string) => m.canonicalIdById?.[id] ?? id;
+  const ider = (r: Raekker) => r.personer.map((p) => String(p.id));
+  const navneFor = (i: number) => Object.keys(fil.opslag).filter((k) => fil.opslag[k] === i);
+  const udsnit = svar.flatMap((s, i) => (s.slaegter ? [{ ...s, m: modeller[i], navn: navneFor(i)[0] }] : []));
+  // Klientens egen vej fra svaret til siden (udsnit.ts).
+  const faelles = { lineageRows: fuld.linjer, schemes: fuld.skemaer, schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder };
+  const sider = udsnit.filter((s) => s.navn.startsWith('slægt ') && s.slaegter.length === 1).map((s) => {
+    const raa = bygUdsnit({ ...s.raekker, version: 1, slaegter: s.slaegter, kant: [...s.kant] } as unknown as UdsnitRaekker, faelles);
+    return { ...s, slaegt: s.slaegter[0], raa, u: medSynligeSlaegter(raa, synlige, slaegtNavne) };
+  });
+  const laeser: LaeserSlaegt[] = [{ slug: 'reventlow', navn: 'Standard' }, ...fil.slaegter.map((s) => ({ id: String(s.id), slug: `s${s.id}`, navn: s.navn }))];
+  const godser = fil.godser.map((id) => ({
+    id, ejerIds: fil.ejere.filter((e) => e.estate_id === id && erBesiddelse(e.rolle)).map((e) => String(e.person_id)),
+    slaegtIder: fil.besiddelser.find((b) => b.estate_id === id)!.slaegter.map(String),
+  }));
+  return { fil, fuld, svar, spoerg, synlige, slaegtNavne, bygAlt, byg, model, modeller, kanon, ider, navneFor, udsnit, sider, laeser, godser };
+}
+const { fil, fuld, svar, spoerg, bygAlt, byg, model, modeller, kanon, ider, navneFor, udsnit, sider, laeser, godser } = laes('udsnit-622.json');
 
 // Alt, modellen siger om én person. `familie`: også ægtefæller, forældre og børn, som kun kernen har fuldt.
 function omPerson(m: Model, id: string, familie: boolean) {
@@ -70,8 +87,6 @@ function omPerson(m: Model, id: string, familie: boolean) {
   };
 }
 
-const navneFor = (i: number) => Object.keys(fil.opslag).filter((k) => fil.opslag[k] === i);
-const udsnit = svar.flatMap((s, i) => (s.slaegter ? [{ ...s, m: modeller[i], navn: navneFor(i)[0] }] : []));
 const alle = ider(fuld);
 const personer = model.persons.map((p) => p.id);
 
@@ -117,16 +132,6 @@ describe('slægtsudsnittet', () => {
 
 // Klientens egen vej fra svaret til siden (udsnit.ts) mod den, hele registret går.
 describe('udsnittet, som slægtens sider bruger det', () => {
-  const faelles = { lineageRows: fuld.linjer, schemes: fuld.skemaer, schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder };
-  const sider = udsnit.filter((s) => s.navn.startsWith('slægt ') && s.slaegter.length === 1).map((s) => {
-    const raa = bygUdsnit({ ...s.raekker, version: 1, slaegter: s.slaegter, kant: [...s.kant] } as unknown as UdsnitRaekker, faelles);
-    return { ...s, slaegt: s.slaegter[0], raa, u: medSynligeSlaegter(raa, synlige, slaegtNavne) };
-  });
-  const laeser: LaeserSlaegt[] = [{ slug: 'reventlow', navn: 'Standard' }, ...fil.slaegter.map((s) => ({ id: String(s.id), slug: `s${s.id}`, navn: s.navn }))];
-  const godser = fil.godser.map((id) => ({
-    id, ejerIds: fil.ejere.filter((e) => e.estate_id === id && erBesiddelse(e.rolle)).map((e) => String(e.person_id)),
-    slaegtIder: fil.besiddelser.find((b) => b.estate_id === id)!.slaegter.map(String),
-  }));
   const hos = (e: { ejerIds: string[]; slaegtIder?: string[] }, m: Parameters<typeof besiddelsensSlaegter>[1]) => besiddelsensSlaegter(e, m, laeser).map((s) => s.slug).sort();
 
   it('testdata har mindst tre slægter med hver sin kant', () => {
@@ -210,7 +215,6 @@ describe('hvilke slægter en person og en besiddelse vises under', () => {
   });
 
   it('besiddelserne har de samme slægter, også ingen', () => {
-    const laeser: LaeserSlaegt[] = [{ slug: 'reventlow', navn: 'Standard' }, ...fil.slaegter.map((s) => ({ id: String(s.id), slug: `s${s.id}`, navn: s.navn }))];
     expect(fil.besiddelser.map((b) => b.estate_id)).toEqual(fil.godser);
     for (const b of fil.besiddelser) {
       const ejerIds = fil.ejere.filter((e) => e.estate_id === b.estate_id && erBesiddelse(e.rolle)).map((e) => String(e.person_id));
@@ -309,4 +313,31 @@ describe('samme person i to bøger, når koblingerne er forkerte', () => {
   }
   it('samme kanoniske post for alle i udsnittet', () => expect(forskelle(true)).toBe(0), 60_000);
   it('uden anerne ville det gå galt', () => expect(forskelle(false)).toBeGreaterThan(0), 60_000);
+});
+
+// Redaktøren ser også skjulte personer og slægter, der ikke er udgivet. Hendes sider skal være de samme, hvad enten de er bygget af udsnittet eller af hele registret.
+describe('redaktørens sider', () => {
+  const red = laes('udsnit-622-redaktoer.json');
+  const gaestens = new Set(ider(fuld));
+
+  it('testdata rummer det, kun redaktøren ser', () => {
+    expect(red.sider.length).toBe(red.fil.slaegter.length);
+    expect(red.fil.slaegter.length).toBeGreaterThan(fil.slaegter.length);
+    expect(red.sider.some((s) => s.raekker.personer.some((p) => p.levende && !gaestens.has(String(p.id))))).toBe(true);
+  });
+  it.each(red.sider)('$navn: samme personer, linjer og navn, og kernen har hele sin familie', ({ u, m, raekker, kant, slaegt }) => {
+    const a = slaegtsModel(u, slaegt), b = modelForSlaegt(red.model, slaegt);
+    expect(a.persons.map((p) => p.id)).toEqual(b.persons.map((p) => p.id));
+    expect([a.lineage!.list, a.slaegtsnavn, a.presensSlaegter]).toEqual([b.lineage!.list, b.slaegtsnavn, b.presensSlaegter]);
+    for (const id of red.ider(raekker)) {
+      expect(red.kanon(m, id), id).toBe(red.kanon(red.model, id));
+      if (red.kanon(m, id) === id) expect(omPerson(m, id, !kant.has(id)), id).toEqual(omPerson(red.model, id, !kant.has(id)));
+    }
+  });
+  it.each(red.sider)('$navn: hver besiddelse står hos de samme slægter', ({ u }) => {
+    for (const { ejerIds, slaegtIder, id } of red.godser) {
+      const hos = (e: Parameters<typeof besiddelsensSlaegter>[0], m: Parameters<typeof besiddelsensSlaegter>[1]) => besiddelsensSlaegter(e, m, red.laeser).map((s) => s.slug).sort();
+      expect(hos({ ejerIds, slaegtIder }, u), String(id)).toEqual(hos({ ejerIds }, red.model));
+    }
+  });
 });

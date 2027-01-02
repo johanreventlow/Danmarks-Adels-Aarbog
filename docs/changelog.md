@@ -7,6 +7,13 @@ besøgt. Kortet på web fylder nu hele fladen: valgene er piller øverst, tidsli
 Stamtræet fylder også hele fladen med valgene i hjørnerne, og personpanelet viser forældre, ægteskaber og børn. »Gennemse hele slægten« er flyttet ind i »Viser«. Appens kort har de samme
 piller med de samme ord. Kartouche, kompas og målestok er væk fra de store webkort. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
 
+
+## 2027-01-02 — Slægtens side og kort henter kun slægten, også for redaktøren
+
+Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
+personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
+registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+
 ## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
 
 31 portrætter fra årbøgerne er lagt ind og koblet til personerne: 25 fra DAA 1929 og 6 fra DAA 1948. 13 af dem viser indgiftede hustruer. Billedteksten er skåret fra og bruges som titel.
