@@ -47,6 +47,13 @@ describe('samlEmbeder', () => {
     ])).toEqual(['d|1766', 'a|1800', 'c|s.å.', 'b|s.å.', 'e|']);
   });
 
+  it('sorterer embeder i samme år efter dagen, når rækkerne ikke kommer i bogens orden (#883)', () => {
+    expect(resume([
+      embede({ rolle: 'virkelig', organisation: null, periode: '7. april 1779' }),
+      embede({ rolle: 'karakteriseret', organisation: null, periode: '1779 (24. febr.)' }),
+    ])).toEqual(['karakteriseret|1779 (24. febr.)', 'virkelig|7. april 1779']);
+  });
+
   it('lader en sammenlagt række føre årstallet videre til et senere »s.å.«', () => {
     expect(resume([
       embede({ rolle: 'a', periode: '1766', personId: '-1' }),
