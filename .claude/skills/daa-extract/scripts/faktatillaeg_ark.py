@@ -1,6 +1,6 @@
 """7b L2: arket til tillægskernen, bygget af den godkendte plan (plan 2026-12-31-7b-l2-skriver, opgave 3).
 
-  python3 faktatillaeg_ark.py --godkendt <mappe> --mappe <mappe> [--uden-kopi]
+  python3 faktatillaeg_ark.py --godkendt <mappe> --mappe <mappe> [--leverance L2|L3] [--uden-kopi]
 
 --godkendt: ark.html (arket, et menneske godkendte), plan.json, udtraek.json og godkendelse.json, og udsnit.json med Claudes svar på de åbne udsnit (også
 »laest«-datoer).
@@ -21,6 +21,15 @@ Titel- og datokort besvares i afgoerelser.json i --mappe: {format: faktatillaeg-
 besluttet_af, grund, titler: [{noegle, person_id, ny, vist_nu, svar: "vis"}], datoer: [{noegle, person_id, slags, tekst, svar: {date_min, date_max,
 date_qualifier, date_certainty}}]}. Et svar gælder kun sit eget kort, gentaget ord for ord. Dubletter og vielsers datoer kan ikke besvares her. --uden-kopi tæller og finder kort af det godkendte udtræk alene; tallene er et skøn, indtil de er regnet på en kopi.
 
+Med --leverance L3 bliver hver række til 1-5 forhold til et gods eller et embede (faktatillaeg_forhold.py; binding-L3.json og forslag.json mod L3's import).
+Filerne i --mappe er da:
+- kort.json: citater, der kan nævne en anden person. Et udpeget udsnit skrives i afgoerelser.json med listen »citater« i stedet for »titler« og »datoer«: kortet
+  ord for ord uden »kort« og med »svar«: {char_from, char_to}, positioner i kortets »tekst«.
+- konflikter.json: alt, serveren ville stoppe på, samlet; [], når der ingen er. Den laves på den lokale kopi (PGHOST=<socket> PGDATABASE=<kopi>), også når
+  der er åbne kort. Med en eneste konflikt skrives intet ark.
+- forhold.json: hvert forhold, som serveren læser det. Se filen, før arket bruges.
+- nye-godser-sted.json: de nye godser, hvor bogen nævner et sted, til redaktøren.
+
 Skærmen viser kun koder og antal. Filerne rummer bogens ord og skrives med 0600 uden for git.
 """
 from __future__ import annotations
@@ -36,13 +45,14 @@ from pathlib import Path
 import build_import_manifest as bim
 import faktatillaeg
 import faktatillaeg_binding as fb
+import faktatillaeg_forhold as ff
 import tillaeg_pakke
 from faktatillaeg import PlanFejl
 from private_io import check_private_path, write_private_replace
 from tillaeg_dato import er_kun_dato
 from validate import _KIRKEDAG_BEVAEGELIGE, _KIRKEDAG_FASTE, _SOENDAG_EFTER_LOOSE_RE, derive_date_info
 
-LEVERANCE = "L2"
+LEVERANCER = ("L2", "L3")
 #: Planens slags, programmet kan skrive. Alt andet stopper.
 SLAGS = ("titel", "tilnavn", "dekoration", "floruit", "dåb", "begravelse", "vielse")
 MED_STED = ("dåb", "begravelse", "vielse")
@@ -84,9 +94,10 @@ AARTI = re.compile(r"(?<!\d)(\d{4})\s*[-'’´`]?\s*(?:erne|tallet)\b", re.I)
 HENVISNING = re.compile(r"\bs\.\s*(?:aa|[åamd])\b|\bsamme (?:dag|dato|år|aar|måned|maaned)\b|\b(?:året|aaret|dagen|måneden|maaneden) (?:efter|før|derpå|derefter|forud)\b|\bnæste (?:år|aar|dag)\b", re.I)
 
 AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v1"
-AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund", "titler", "datoer"}
+AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund"}
 #: {liste i svarfilen: (kortets art, kortets indhold, som svaret gentager)}
 SVARLISTER = {"titler": ("titel", {"noegle", "person_id", "ny", "vist_nu"}), "datoer": ("dato", {"noegle", "person_id", "slags", "tekst"})}
+SVARLISTER_L3 = {"citater": ("citat", {"noegle", "nr", "person_id", "tekst", "udsnit", "ord"})}
 
 
 def krav(ok: bool, kode: str) -> None:
@@ -115,12 +126,12 @@ def laes_godkendt(godkendt: Path) -> "tuple[dict, dict, dict, str, str]":
     return plan, udtraek, faktatillaeg._json(raa_udsnit, kode), ark_sha, plan_sha
 
 
-def laes_kopi(mappe: Path, ark_sha: str, plan_sha: str) -> "tuple[dict, dict, dict, dict]":
+def laes_kopi(mappe: Path, ark_sha: str, plan_sha: str, leverance: str) -> "tuple[dict, dict, dict, dict]":
     """(plan, udtræk, binding, forslag) fra kopien, når bindingen hører til netop dem og det godkendte ark."""
     raa_plan, plan, raa_udtraek, udtraek = fb._laes_plan(mappe)
-    b = _laes_json(mappe, "binding-" + LEVERANCE + ".json", "FAKTATILLAEG_ARK_BINDING")
-    ventet = {"format": fb.FORMAT, "leverance": LEVERANCE, "ark_sha256": ark_sha, "godkendt_plan_sha256": plan_sha, "plan_sha256": fb._sha(raa_plan),
-              "udtraek_sha256": fb._sha(raa_udtraek), "import_key": udtraek["import_key"], "p_maal": fb.find_maal(udtraek, plan, LEVERANCE)}
+    b = _laes_json(mappe, "binding-" + leverance + ".json", "FAKTATILLAEG_ARK_BINDING")
+    ventet = {"format": fb.FORMAT, "leverance": leverance, "ark_sha256": ark_sha, "godkendt_plan_sha256": plan_sha, "plan_sha256": fb._sha(raa_plan),
+              "udtraek_sha256": fb._sha(raa_udtraek), "import_key": udtraek["import_key"], "p_maal": fb.find_maal(udtraek, plan, leverance)}
     krav(isinstance(b, dict) and all(b.get(k) == v for k, v in ventet.items()) and isinstance(b.get("tilstand"), dict), "FAKTATILLAEG_ARK_BINDING")
     return plan, udtraek, b, _laes_json(mappe, "forslag.json", "FAKTATILLAEG_ARK_FORSLAG")
 
@@ -294,7 +305,11 @@ def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[
     return o, False
 
 
-def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str) -> "tuple[dict | None, str | None]":
+def _svarnoegle(art: str, k: dict) -> tuple:
+    return (art, k["noegle"], k["nr"]) if "nr" in k else (art, k["noegle"])
+
+
+def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str, svarlister: dict = SVARLISTER) -> "tuple[dict | None, str | None]":
     """(svarfilen, dens sum) eller (None, None), når der ikke er nogen."""
     if not check_private_path(mappe / AFGOERELSER, mappe).exists():
         return None, None
@@ -302,14 +317,15 @@ def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str) -> "tuple[dict | 
     raa = fb._laes(mappe, AFGOERELSER)
     a = faktatillaeg._json(raa, form)
     krav(isinstance(a, dict), form)
-    krav(set(a) == AFGOERELSE_FELTER, felt)
+    krav(set(a) == AFGOERELSE_FELTER | set(svarlister), felt)
     krav(a["format"] == AFGOERELSE_FORMAT and all(isinstance(a[k], str) and a[k].strip() for k in ("besluttet_af", "grund"))
-         and all(isinstance(a[k], list) and all(isinstance(s, dict) for s in a[k]) for k in SVARLISTER), form)
+         and all(isinstance(a[k], list) and all(isinstance(s, dict) for s in a[k]) for k in svarlister), form)
     krav((a["ark_sha256"], a["godkendt_plan_sha256"]) == (ark_sha, plan_sha), "FAKTATILLAEG_ARK_AFGOERELSE_SUM")
-    svar = [(felter, s) for liste, (_, felter) in SVARLISTER.items() for s in a[liste]]
+    svar = [(felter, s) for liste, (_, felter) in svarlister.items() for s in a[liste]]
     krav(all(set(s) == felter | {"svar"} for felter, s in svar), felt)
     krav(all(isinstance(s["noegle"], str) for _, s in svar), form)
-    dobbelt = len(svar) - len({s["noegle"] for _, s in svar})
+    krav(all(type(s.get("nr", 0)) is int for _, s in svar), form)
+    dobbelt = len(svar) - len({(s["noegle"], s.get("nr")) for _, s in svar})
     krav(not dobbelt, f"FAKTATILLAEG_ARK_AFGOERELSE_DOBBELT:{dobbelt}")
     return a, fb._sha(raa)
 
@@ -345,10 +361,10 @@ def _svaret_dato(kort: dict, dato: object) -> None:
     krav(_svar_daekker(kort["tekst"], dato), "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
 
 
-def brug_svar(kort: list, afgoerelser: dict) -> dict:
+def brug_svar(kort: list, afgoerelser: dict, svarlister: dict = SVARLISTER) -> dict:
     """{(art, nøgle): svaret} for de kort, svarfilen besvarer. Et svar gælder kun, når det gentager kortet, som det regnes nu, ord for ord."""
-    pr_kort = {(k["kort"], k["noegle"]): k for k in kort}
-    par = [(pr_kort.get((art, s["noegle"])), s) for liste, (art, _) in SVARLISTER.items() for s in afgoerelser[liste]]
+    pr_kort = {_svarnoegle(k["kort"], k): k for k in kort}
+    par = [(pr_kort.get(_svarnoegle(art, s)), s) for liste, (art, _) in svarlister.items() for s in afgoerelser[liste]]
     uden = sum(k is None for k, _ in par)
     krav(not uden, f"FAKTATILLAEG_ARK_AFGOERELSE_UDEN_KORT:{uden}")
     andet = sum(_ordret(k, "kort") != _ordret(s, "svar") for k, s in par)
@@ -358,7 +374,7 @@ def brug_svar(kort: list, afgoerelser: dict) -> dict:
     for k, s in par:
         if k["kort"] == "dato":
             _svaret_dato(k, s["svar"])
-    return {(k["kort"], k["noegle"]): s["svar"] for k, s in par}
+    return {_svarnoegle(k["kort"], k): s["svar"] for k, s in par}
 
 
 def vielsesbeviser(vielser: list, forslag: dict, data: dict, personer: dict) -> dict:
@@ -380,7 +396,7 @@ def vielsesbeviser(vielser: list, forslag: dict, data: dict, personer: dict) -> 
     return beviser
 
 
-def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None") -> dict:
+def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None", nye_maal: list = ()) -> dict:
     forslag = {f["noegle"]: f for f in data["forslag"]}
     vielser = [o for o in oplysninger if o["slags"] == "vielse"]
     personer = {}
@@ -400,7 +416,10 @@ def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, a
             "dispositioner": dispositioner, **({} if afgoerelser_sha is None else {"afgoerelser_sha256": afgoerelser_sha}),
             # Ja kun fra et bundet svar på titlens eget kort; uden svaret stopper kortet, før arket skrives.
             "fakta": [{"noegle": o["noegle"], "person_id": o["person_id"], "udfald": o["udfald"], "fact_id": o["fact_id"], "maa_aendre_visning": o["ja"], "dato": o["dato"],
-                       **({} if o["sted_id"] is None else {"sted_id": o["sted_id"]})} for o in oplysninger if o["slags"] != "vielse"],
+                       **({} if o["sted_id"] is None else {"sted_id": o["sted_id"]})} for o in oplysninger if o["slags"] not in ("vielse", "forhold")],
+            **({"forhold": [{k: o[k] for k in ("noegle", "person_id", "forhold")} for o in oplysninger if o["slags"] == "forhold"]}
+               if any(o["slags"] == "forhold" for o in oplysninger) else {}),
+            **({"nye_maal": [{"art": m["art"], "navn": m["navn"]} for m in sorted(nye_maal, key=lambda m: m["noegle"])]} if nye_maal else {}),
             "vielser": [{"noegle": o["noegle"], "family_id": o["family_id"], "sted_id": o["sted_id"], "bevis": beviser[o["noegle"]], "dato": o["dato"]} for o in vielser]}
 
 
@@ -418,20 +437,69 @@ def datolinjer(oplysninger: list, kun_sammenhaeng: bool = False) -> str:
     return "[\n" + "".join(f"{x},\n" for x in linjer[:-1]) + "".join(f"{x}\n" for x in linjer[-1:]) + "]\n"
 
 
-def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
+def _skriv_ark(ud_ark: Path, oplysninger: list, grunde: dict, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None", nye_maal: list = ()) -> None:
+    dispositioner = sorted(({"noegle": f"{f['noegle']}#{f['value_sha256']}", "praedikat": f["praedikat"], "grund": grunde[f["noegle"]]}
+                            for f in data["forslag"] if f["noegle"] in grunde), key=lambda d: d["noegle"])
+    tekst = json.dumps(byg_ark(oplysninger, dispositioner, binding, data, ark_sha, afgoerelser_sha, nye_maal), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    tillaeg_pakke.byg(tekst.encode(), data)   # pakkens egne stopregler, før arket ligger der
+    write_private_replace(ud_ark, tekst)
+
+
+def _json_fil(v: object) -> str:
+    return json.dumps(v, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+
+
+def _l3(ud: dict, mappe: Path, plan: dict, skrives: list, forslag: dict, grunde: dict, uden_grund: int, binding, data, ark_sha: str, plan_sha: str, psql) -> "tuple[dict, list]":
+    """L3's halvdel af koer(): (rapport, kort). Uden kort og konflikter er ark.json skrevet."""
+    nye_maal, hvor = ff.nye_maal(plan)
+    raekker = [ff.raekke(r, forslag[r["noegle"]], hvor) for r in skrives]
+    oplysninger, alle, konflikter = [o for o, _, _ in raekker], [k for _, kort, _ in raekker for k in kort], [k for _, _, x in raekker for k in x]
+    afgoerelser, afgoerelser_sha = laes_afgoerelser(mappe, ark_sha, plan_sha, SVARLISTER_L3)
+    svar = {} if afgoerelser is None else brug_svar(alle, afgoerelser, SVARLISTER_L3)
+    pr_noegle = {o["noegle"]: o for o in oplysninger}
+    for (_, noegle, nr), s in svar.items():
+        ff.brug_citat(pr_noegle[noegle], nr, s)
+    kort = [k for k in alle if _svarnoegle("citat", k) not in svar]
+    linjer: list = []
+    if data is not None:
+        krav(all(o["praedikat"] in data.get("forholdsregler", {}) for o in oplysninger), "FAKTATILLAEG_ARK_FORSLAG")
+        fundne, linjer = ff.find_konflikter(psql or fb._lokal_kopi(), mappe, data, binding, nye_maal, oplysninger)
+        konflikter += fundne
+        write_private_replace(ud["konflikter.json"], _json_fil(konflikter))
+        write_private_replace(ud["forhold.json"], _json_fil(linjer))
+    med_sted = ff.godser_med_sted(plan)
+    write_private_replace(ud["nye-godser-sted.json"], _json_fil(med_sted))
+    forhold = [f for o in oplysninger for f in o["forhold"]]
+    rapport = {"leverance": "L3", "uden_kopi": data is None, "antal": Counter(o["planens_slags"] for o in oplysninger), "i_alt": len(oplysninger), "forhold": len(forhold),
+               "personer": len({o["person_id"] for o in oplysninger}), "dispositioner": Counter(grunde.values()), "dispositioner_i_alt": len(grunde), "uden_grund": uden_grund,
+               "nye_godser": sum(m["art"] == "gods" for m in nye_maal), "nye_organisationer": sum(m["art"] == "organisation" for m in nye_maal),
+               "nye_godser_med_sted": len(med_sted), "laeste_ord": {n: sum("tekst" in (f[n] or {}) for f in forhold) for n in ("rolle", "periode")},
+               "uden_periode": sum(f["periode"] is None for f in forhold), "naevnt_som": sum(f["naevnt_som"] for f in forhold),
+               "kort": Counter(k["kort"] for k in kort), "konflikter": Counter(k["konflikt"] for k in konflikter)}
+    if afgoerelser is not None:
+        rapport["besvaret"] = Counter(n[0] for n in svar)
+    if kort:
+        write_private_replace(ud["kort.json"], _json_fil(kort))
+    elif data is not None and not konflikter:
+        _skriv_ark(ud["ark.json"], oplysninger, grunde, binding, data, ark_sha, afgoerelser_sha, nye_maal)
+    return rapport, kort
+
+
+def koer(godkendt: Path, mappe: Path, uden_kopi: bool, leverance: str = "L2", psql=None) -> "tuple[dict, list]":
     """(rapport, kort). Uden kort og med en kopi er ark.json skrevet."""
-    ud_ark, ud_kort, ud_datoer, ud_sammenhaeng = (check_private_path(mappe / n, mappe) for n in ("ark.json", "kort.json", "datoer.json", "datoer-sammenhaeng.json"))
+    navne = ("ark.json", "kort.json", *(("datoer.json", "datoer-sammenhaeng.json") if leverance == "L2" else ("konflikter.json", "forhold.json", "nye-godser-sted.json")))
+    ud = {n: check_private_path(mappe / n, mappe) for n in navne}
     # Et gammelt ark eller en gammel datofil må aldrig blive liggende efter en kørsel, der stopper.
-    for sti in (ud_ark, ud_kort, ud_datoer, ud_sammenhaeng):
+    for sti in ud.values():
         if sti.exists():
             write_private_replace(sti, fb.IKKE_FAERDIG)
     plan, udtraek, udsnit, ark_sha, plan_sha = laes_godkendt(godkendt)
     binding = data = None
     if not uden_kopi:
-        plan, udtraek, binding, data = laes_kopi(mappe, ark_sha, plan_sha)
+        plan, udtraek, binding, data = laes_kopi(mappe, ark_sha, plan_sha, leverance)
 
     raekker = {r["noegle"]: r for r in plan["raekker"]}
-    egne = [r for r in plan["raekker"] if r["leverance"] == LEVERANCE]
+    egne = [r for r in plan["raekker"] if r["leverance"] == leverance]
     krav(not any(r["udfald"] == "kort" for r in egne), "FAKTATILLAEG_ARK_AABNE_KORT")
     skrives = sorted((r for r in egne if r["udfald"] == "skriv"), key=lambda r: r["noegle"])
     andens = sum(_om_en_anden(udsnit.get(r["noegle"])) for r in skrives)
@@ -453,7 +521,7 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
 
     regler = None if data is None else data["regler"]
     oplysninger, datokort = [], []
-    for r in skrives:
+    for r in skrives if leverance == "L2" else ():
         o, til_menneske = oplysning(r, set_fra_udtraek[r["noegle"]], udtraek, regler)
         if til_menneske:
             datokort.append({"kort": "dato", "noegle": o["noegle"], "person_id": o["person_id"], "slags": o["slags"], "tekst": o["tekst"]})
@@ -464,7 +532,9 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
               if n in raekker and raekker[n]["udfald"] == "grund" and (data is None or raekker[n]["kode"] in data["grunde"])}
     uden_grund = len(udeladt) - len(grunde)
     krav(data is None or not uden_grund, f"FAKTATILLAEG_ARK_UDEN_GRUND:{uden_grund}")
-    krav(len(oplysninger) + len(grunde) + uden_grund == len(importens), "FAKTATILLAEG_ARK_ANTAL")
+    krav(len(skrives) + len(grunde) + uden_grund == len(importens), "FAKTATILLAEG_ARK_ANTAL")
+    if leverance == "L3":
+        return _l3(ud, mappe, plan, skrives, set_fra_udtraek, grunde, uden_grund, binding, data, ark_sha, plan_sha, psql)
 
     nye = [o for o in oplysninger if o["slags"] != "vielse"]
     alle = [*titelkort(nye, udtraek), *dubletkort(nye), *datokort]
@@ -487,27 +557,24 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
                "vielser_uden_dato": sum(o["slags"] == "vielse" and o["dato"] is None for o in oplysninger)}
     if afgoerelser is not None:
         rapport |= {"besvaret": Counter(art for art, _ in svar)}   # besluttet_af står i svarfilen og skrives ikke på skærmen
-    write_private_replace(ud_datoer, datolinjer(oplysninger))
-    write_private_replace(ud_sammenhaeng, datolinjer(oplysninger, kun_sammenhaeng=True))
+    write_private_replace(ud["datoer.json"], datolinjer(oplysninger))
+    write_private_replace(ud["datoer-sammenhaeng.json"], datolinjer(oplysninger, kun_sammenhaeng=True))
     if kort:
-        write_private_replace(ud_kort, json.dumps(kort, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+        write_private_replace(ud["kort.json"], _json_fil(kort))
     elif data is not None:
-        dispositioner = sorted(({"noegle": f"{f['noegle']}#{f['value_sha256']}", "praedikat": f["praedikat"], "grund": grunde[f["noegle"]]}
-                                for f in data["forslag"] if f["noegle"] in grunde), key=lambda d: d["noegle"])
-        tekst = json.dumps(byg_ark(oplysninger, dispositioner, binding, data, ark_sha, afgoerelser_sha), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
-        tillaeg_pakke.byg(tekst.encode(), data)   # pakkens egne stopregler, før arket ligger der
-        write_private_replace(ud_ark, tekst)
+        _skriv_ark(ud["ark.json"], oplysninger, grunde, binding, data, ark_sha, afgoerelser_sha)
     return rapport, kort
 
 
-def main(argv: "list[str] | None" = None) -> int:
+def main(argv: "list[str] | None" = None, psql=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--godkendt", required=True, type=Path, help="privat mappe uden for git med det godkendte ark og svaret")
     parser.add_argument("--mappe", required=True, type=Path, help="privat mappe uden for git med kopiens udtræk, plan, binding og forslag")
     parser.add_argument("--uden-kopi", action="store_true", help="tæl og find kort af det godkendte udtræk; skriv intet ark")
+    parser.add_argument("--leverance", default="L2", choices=LEVERANCER, help="L2: øvrige oplysninger; L3: godser og embeder")
     a = parser.parse_args(argv)
     try:
-        rapport, kort = koer(a.godkendt, a.mappe, a.uden_kopi)
+        rapport, kort = koer(a.godkendt, a.mappe, a.uden_kopi, a.leverance, psql)
     except OSError:
         print("FAKTATILLAEG_FIL_FEJL", file=sys.stderr)
         return 2
@@ -518,6 +585,9 @@ def main(argv: "list[str] | None" = None) -> int:
     print(json.dumps(rapport, ensure_ascii=False, indent=1, sort_keys=True))
     if kort:
         print(f"FAKTATILLAEG_ARK_KORT_UBESVARET:{len(kort)}" if "besvaret" in rapport else "FAKTATILLAEG_ARK_KORT", file=sys.stderr)
+        return 2
+    if rapport.get("konflikter"):
+        print(f"FAKTATILLAEG_ARK_KONFLIKTER:{sum(rapport['konflikter'].values())}", file=sys.stderr)
         return 2
     return 0
 
