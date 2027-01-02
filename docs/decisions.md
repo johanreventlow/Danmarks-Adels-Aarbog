@@ -43,6 +43,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - *Fravalgt:* en omskrivning fra grunden. Datamodellen, Supabase, slægtskabsberegningen, bøgernes læseregler og testene bevares. De svage steder (importens styring,
   afgørelsen af samme person i både database og apps, og appenes direkte læsning af tabeller) tages ét ad gangen.
 - **Adgangskravene i roadmappet:** posten er en rækkefølge og ikke en plan for implementering. Hvert trin får sin egen plan med færdigbevis og review-budget, før det bygges.
+
 ## Slægternes fil på Vercel venter, og redaktøren får også udsnittet (2027-01-02, #622)
 
 - **Filen bygges ikke nu.** Projektejeren er foreløbig den eneste bruger, og en gemt kopi hjælper mest, når mange gæster deler den. Designet
