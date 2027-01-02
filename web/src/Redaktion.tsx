@@ -3867,9 +3867,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                       {/* #556: familien som helhed — begge parter, vielse, alle børn og samme par i andre udgaver. */}
                       <Link href={redaktionPath('family', u.familyId)} onNavigate={() => openRecord('family', u.familyId)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Familieark →</Link>
                       {/* En union har to parter; læselaget projicerer kun p1/p2, så en tredje ville blive
-                          forælder til børnene uden at kunne ses. DB'en afviser den — UI'et tilbyder den ikke. */}
-                      {u.partnere.length < 2 && (
-                        <span onClick={() => setPicker({ kind: 'unionPartner', familyId: u.familyId })} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj part</span>
+                          forælder til børnene uden at kunne ses. DB'en afviser den — UI'et tilbyder den ikke.
+                          Den viste person er selv den ene part og står ikke i partnere. */}
+                      {u.partnere.length === 0 && (
+                        <button type="button" onClick={() => setPicker({ kind: 'unionPartner', familyId: u.familyId })} style={{ background: 'none', border: 0, padding: 0, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj den anden part</button>
                       )}
                       <span onClick={() => setPicker({ kind: 'barn', familyId: u.familyId })} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj barn</span>
                       {role === 'redaktion' && u.boern.length === 0 && (
@@ -3914,7 +3915,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   <span style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted }}>{sb.rolle}{sb.konfidens ? ` · ${sb.konfidens}` : ''}</span>
                 </div>
               ))}
-              <div onClick={() => setPicker({ kind: 'partner' })} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginTop: 6 }}>+ Nyt partnerskab</div>
+              <button type="button" onClick={() => setPicker({ kind: 'partner' })} style={{ background: 'none', border: 0, padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginTop: 6 }}>+ Opret et nyt forhold</button>
             </>
           )}
         </div>
@@ -3990,7 +3991,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         .map((r) => ({ id: r.id, label: r.navn, sub: r.noegle, sted: r.sted }))
       : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
     const items = fundne.slice(0, 40);
-    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
+    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Opret et nyt forhold' : picker.kind === 'unionPartner' ? 'Tilføj den anden part' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
+    // De to valg ligner hinanden, men det ene laver et forhold mere, og det andet udfylder et, der findes (#552).
+    const boernenesNavne = familie?.somPartner.find((u) => u.familyId === picker.familyId)?.boern.map((b) => b.navn).join(', ');
+    const forklaring = picker.kind === 'partner'
+      ? `Der oprettes et nyt forhold.${familie?.somPartner.some((u) => !u.partnere.length) ? ' Mangler den anden part i et forhold, der allerede står på siden, så brug »+ Tilføj den anden part« dér i stedet.' : ''}`
+      : picker.kind === 'unionPartner'
+        ? `Personen sættes ind i det forhold, der allerede findes${boernenesNavne ? `, og bliver også forælder til: ${boernenesNavne}` : ''}.` : null;
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {
@@ -4034,6 +4041,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', maxHeight: '70vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>{titel}</div>
+            {forklaring && <div style={{ fontSize: 13, color: T.inkMuted, marginBottom: 9 }}>{forklaring}</div>}
             <input autoFocus value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} placeholder="Søg…" style={{ ...inp, background: '#fff' }} />
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>

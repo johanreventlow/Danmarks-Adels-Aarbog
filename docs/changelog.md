@@ -7,6 +7,11 @@ resten frem. En valgt landsdel bliver stående i panelet, til man vælger hele D
 Et tal på kortet er nu altid antal steder, på web og mobil. En besiddelse uden ejer med slægt står ikke længere hos Reventlow, men kun under alle slægter og i søgningen; det gælder også
 web. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`; våben, mødesteder, godsets historie, tidslinje og »Din forbindelse til stedet« følger. Ingen databaseændring.
 
+## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
+
+På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
+anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
+
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
 Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slægt er valgt. Slægterne er selv med øverst i resultatet med våben og link. »Søg i [slægt]« på slægtens
