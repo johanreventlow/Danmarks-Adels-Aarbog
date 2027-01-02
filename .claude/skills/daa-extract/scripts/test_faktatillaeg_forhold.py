@@ -243,7 +243,7 @@ def test_et_forkert_stedsvar_stopper(sag, tmp_path, capsys, svar):
 
 def test_baade_rolle_periode_og_citat_kan_besvares_paa_samme_forhold(sag, tmp_path, capsys):
     t = "Amtmænd 1725 og Amtmænd 1725 hos Ib over Testø Amt"
-    sag.tekst(5, t, dele={**dele(t, navn="Testø Amt"), "maade": [0, 7]}, laest={"rolle": "Amtmænd", "periode": "1725"})
+    sag.tekst(5, t, dele={}, laest={"rolle": "Amtmænd", "periode": "1725"})   # intet udpeget: citatet er hele teksten
     assert koer(sag, tmp_path, capsys)[1]["kort"] == {"sted_i_teksten": 2, "citat": 1}
     kort = laes(tmp_path, "kort.json")
     svar = lambda art, vaerdi: [{**{a: b for a, b in k.items() if a != "kort"}, "svar": vaerdi(k)} for k in kort if k["kort"] == art]
