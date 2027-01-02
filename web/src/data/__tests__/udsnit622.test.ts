@@ -352,9 +352,14 @@ describe('det store stamtræ', () => {
       for (const { u, slaegt, navn } of l.sider) {
         for (const { id: midte } of slaegtsModel(u, slaegt).persons) {
           for (const v of VISNINGER) {
-            const hel = opstilTrae(l.model, { midte, ...v }).noder as Kortet[], her = new Map((opstilTrae(u, { midte, ...v }).noder as Kortet[]).map((n) => [n.noegle, n]));
-            for (const n of hel) {
-              const m = her.get(n.noegle), hvor = `${navn}, midte ${midte}, ${v.op} led, ${n.noegle}`;
+            // Først som det åbnes, så med alle de børn og søskende foldet ud, som udsnittet selv viser en knap til.
+            const lukket = opstilTrae(u, { midte, ...v }).noder as Kortet[];
+            const aabne = Object.fromEntries(lukket.flatMap((n) => (n.id ? [...(n.boern ? [[`n${n.id}`, true]] : []), ...(n.soeskende ? [[`s${n.id}`, true]] : [])] : [])));
+            const kort = (noder: Kortet[]) => new Map(noder.map((n) => [n.noegle, n]));
+            const foldetInd = kort(lukket), foldet = kort(opstilTrae(u, { midte, ...v, aabne }).noder as Kortet[]);
+            for (const a of [{}, aabne]) for (const n of opstilTrae(l.model, { midte, ...v, aabne: a }).noder as Kortet[]) {
+              const her = a === aabne ? foldet : foldetInd;
+              const m = her.get(n.noegle), hvor = `${navn}, midte ${midte}, ${v.op} led${a === aabne ? ', foldet ud' : ''}, ${n.noegle}`;
               if (!m) { expect.fail(`${hvor}: kortet mangler`); }
               expect([m.slags, m.id], hvor).toEqual([n.slags, n.id]);
               for (const felt of ['boern', 'soeskende'] as const) {
