@@ -13,7 +13,7 @@ export function StamtraeStart({ model, onVaelg }: { model: Model; onVaelg: (id: 
     <div style={{ padding: 'clamp(24px, 6vw, 72px) clamp(16px, 4vw, 44px) 54px', maxWidth: 640, margin: '0 auto' }}>
       <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(32px, 5vw, 44px)', lineHeight: 1.1, fontWeight: 600, color: T.ink }}>Hvem vil du begynde med?</h1>
       <p style={{ margin: '14px 0 24px', fontFamily: T.sans, fontSize: 16, lineHeight: 1.5, color: T.inkSecondary }}>
-        Find en person, og se familien og anerne. Du behøver ikke selv stå i Aarbogen; begynd med en slægtning, du kender.
+        Find en person, og se familien og anerne. Står du ikke selv i Aarbogen, så begynd med en slægtning, du kender.
       </p>
       <div style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>
         <PersonVaelger label="Søg efter navn eller årstal" smal={useSmalSkaerm()} model={model} valgtId={null} valgt={null} onVaelg={onVaelg} />
