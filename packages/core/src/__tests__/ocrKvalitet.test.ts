@@ -294,5 +294,8 @@ describe('datoGraenserFor (#564, fælles for web og mobil)', () => {
   });
   it('uforstået tekst giver null (gemmes uden grænser)', () => {
     expect(datoGraenserFor('s.å.', 'daab')).toBeNull();
+    expect(datoGraenserFor('31. februar 1690', 'foedt')).toBeNull(); // findes ikke: databasen afviser den som grænse
+    expect(datoGraenserFor('29. februar 1692', 'foedt')?.min).toBe('1692-02-29');
+    expect(datoGraenserFor('29. februar 1500', 'foedt')).toBeNull(); // kun i den julianske kalender, som databasens datoer ikke følger
   });
 });

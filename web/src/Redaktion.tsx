@@ -39,6 +39,7 @@ import { VaabenEjere } from './components/VaabenEjere';
 import { StedPlacering, type StedOnske } from './components/kortredaktoer/StedPlacering';
 import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning } from './components/FamilieArkVisning';
+import { aarstalslinjer, type AarstalsGrundlag } from './redaktion/aarstalstjek';
 import { fetchFamilieArk, tvillinger as findTvillinger, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor, kildepostNoegle, recordId as kildepostId, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
@@ -507,6 +508,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // øvetilstand også: et ja givet i øvetilstand må ikke blive en rigtig skrivning.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}:${dryRun}`);
 
+  // Egen dialog til årstallene (R40-02): spørgsmålet kan komme, mens en anden bekræftelse er ved at gemme.
+  const { spoerg: spoergAarstal, dialog: aarstalDialog } = useBekraeft(`${entity}:${recordId}:${dryRun}`);
+  const spoergAarstalRef = useRef(spoergAarstal);
+  spoergAarstalRef.current = spoergAarstal;
+
   const { persons, setPersons, foraeldede, hentLinje, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
   const [henterLinjer, setHenterLinjer] = useState(false);
   const [proevet, setProevet] = useState<string[] | null>(null); // listen over forældede linjer, da »Hent linjen igen« sidst blev prøvet: står den uændret, lykkedes det ikke
@@ -599,7 +605,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // »+ Tilføj hverv« (#552): formularen med kilde står åben på denne række.
   const [embedePaa, setEmbedePaa] = useState<string | null>(null);
   // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
-  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string, noegle: string, navn: string) => void } | null>(null);
+  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; kobl?: Change; derefter?: (id: string, noegle: string, navn: string) => void } | null>(null);
   const opretPersonRef = useRef(opretPerson);
   opretPersonRef.current = opretPerson;
   const [pickQuery, setPickQuery] = useState('');
@@ -1620,8 +1626,25 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, []);
 
   // --- Skrivning ---
+  // I en ref, så et gem altid ser de nyeste år og familier.
+  const aarstalsgrundlag = useRef<AarstalsGrundlag>({ persons: [], familier: [] });
+  aarstalsgrundlag.current = { persons, model, aabenFamilie: entity === 'person' && recordId && familie ? { personId: recordId, familie } : undefined,
+    familier: Array.isArray(familieArk) ? familieArk : [] };
+  // R40-02: år, der ikke kan passe sammen, giver et spørgsmål, før noget sendes. Nej = intet gemt, og formularen bliver stående.
+  // `true` uden Promise, når der intet er at spørge om: så sendes gemmet straks, som før.
+  const aarstalOk = useCallback((change: Change, kobling?: Change): true | Promise<boolean> => {
+    const linjer = role === 'redaktion' ? aarstalslinjer(change, aarstalsgrundlag.current, kobling) : [];
+    return !linjer.length || new Promise<boolean>((svar) => spoergAarstalRef.current({
+      titel: 'Kan årstallene passe?', tekst: linjer.map((l) => <div key={l}>{l}</div>), knap: 'Gem alligevel',
+      fortrydelse: 'Skriver kilden det sådan, kan du godt gemme det.', udfoer: async () => svar(true), annuller: () => svar(false),
+    }));
+  }, [role]);
   const run = useCallback(async (change: Change, titel: string,
-    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean }) => {
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean;
+      aarstal?: 'spurgt' | Change }) => {
+    // aarstal: 'spurgt' = der er allerede svaret; en ændring = den kobling, der følger efter oprettelsen.
+    const aarstal = options?.aarstal === 'spurgt' || aarstalOk(change, options?.aarstal);
+    if (aarstal !== true && !await aarstal) return undefined;
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
@@ -1695,7 +1718,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       }
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+  }, [dryRun, role, aarstalOk, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -1936,7 +1959,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const noegle = nyHandling(); // med kobling bagefter er det to skrivekald i én handling
     const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
       navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
-      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person', { noegle, samlet: !!ctx?.derefter });
+      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person', { noegle, samlet: !!ctx?.derefter, aarstal: ctx?.kobl });
     if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
     // Kun dialogen, der sendte: er redaktøren gået videre, kan en ny være åbnet imens.
     // Sand: gemmet svarede på et åbent spørgsmål, og redaktøren er allerede på vej et andet sted hen.
@@ -2336,6 +2359,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined }),
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.
     gemOcrFelt: async (input, tekst) => {
+      if (!await aarstalOk({ art: 'retLaesefejl', subjektType: 'person', subjektId: input.personId, felt: input.felt === 'foedsel' ? 'foedt' : input.felt, payload: { ny: { date_raw: input.korrigeret?.raw } } })) return undefined;
       if (!erAktuelRef.current()) throw new LoggetUdFejl();
       begyndSkrivning();
       const teknisk = tekniskKald({ fn: 'red_ret_ocr_felt', args: { ...input } });
@@ -2495,6 +2519,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Billedet" noegle={mediaDetalje} skriver onLuk={() => setMediaDetalje(null)} tegn={renderMediaDetalje} />
       <PanelGraense navn="Billedet findes allerede" noegle={mediaDedup} onLuk={() => setMediaDedup(null)} tegn={renderMediaDedupDialog} />
       {bekraeftDialog}
+      {aarstalDialog}
       {fortrydDialog}
       <UgemtDialog />
     </Ramme>
@@ -4038,8 +4063,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       const sid = recordId!; const familyId = picker.familyId;
       const kobling = kind === 'barn' ? 'som barn i familien' : kind === 'partner' ? 'som partner' : 'som part i forholdet';
       const fraFamilie = entity === 'family';
-      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id, noegle, navn) => {
-        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj', { noegle, samlet: true, kastFejl: true }).then((r) => {
+      setOpretPerson({ navn: pickQuery.trim(), kobling, kobl: koblingsAendring(kind, sid, familyId, ''), derefter: (id, noegle, navn) => {
+        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj', { noegle, samlet: true, kastFejl: true, aarstal: 'spurgt' }).then((r) => {
           if (r && !r.dryRun && fraFamilie) genhentFamilier();
         }, (e) => visFejl(skriveFejlTitel(e, OPRETTET_IKKE_KOBLET), e instanceof UafklaretFejl
           ? `»${navn}« er oprettet, men vi fik intet svar på koblingen ${kobling}. Hent siden igen, og se efter, om den er der, før du prøver igen. ${FIND_OPRETTET}`

@@ -62,8 +62,7 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { FAMILIE_ARTER, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
-import { eraAdvarsel } from '../../../data/eraAdvarsel';
+import { FAMILIE_ARTER, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, eraAdvarsel, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
