@@ -1,9 +1,10 @@
 // #389: fælles kildefelt til Redaktions oplysningsformularer — bog, trykt side, »bogens ord / min vurdering« og note.
-// Ren komponent: kilderne kommer udefra (fetchSources), og intet gemmes her. Ingen forvalgt bog, og intet forvalg af
-// bogens ord / min vurdering — en DAA-udgave kan ikke gemmes, før redaktøren har valgt (kildeValgKlar).
+// Ren komponent: kilderne kommer udefra (fetchSources), og intet gemmes her (»+ Ny kilde« gemmer gennem Redaktion).
+// Ingen forvalgt bog, og intet forvalg af bogens ord / min vurdering — en DAA-udgave kan ikke gemmes, før redaktøren har valgt (kildeValgKlar).
 import { useId, type CSSProperties } from 'react';
 import { kildefeltTekst } from '@daa/core';
 import { T } from '../theme';
+import { NyKilde } from './NyKilde';
 import type { SourceRow } from '../data/redaktionRead';
 import type { Change } from '../data/redaktionWrite';
 
@@ -103,6 +104,7 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
             style={{ ...inp, width: '100%', opacity: harBog ? 1 : 0.55 }} />
         </div>
       </div>
+      {!kunBog && <NyKilde onOprettet={(id) => onChange({ ...vaerdi, sourceId: id, bogensOrd: null })} />}
       {daa && !kunBog && (
         <fieldset style={{ border: 'none', padding: 0, margin: '8px 0 0', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
           <legend style={{ ...lbl, padding: 0 }}>Hvis ord er det?</legend>

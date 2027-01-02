@@ -81,6 +81,7 @@ import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { DatoHint, datoPayload as bygDatoPayload, harEgetDatofelt } from './components/DatoHint';
+import { OpretKildeContext, type NyKildeInput } from './components/NyKilde';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redaktionFelter';
 import { T } from './theme';
@@ -1367,7 +1368,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setKildelisteFejl(false);
     } catch (e) {
       if (ny) setSources((alle) => (alle.some((k) => k.id === ny.id) ? alle : [...alle, ny]));
-      setLoadErr(`Udgaven er gemt, men kildelisten kunne ikke hentes igen. Hent siden igen, før du opretter flere. ${oversaetFejl(String((e as Error)?.message ?? e))}`);
+      setLoadErr(`${ny && ny.slags !== 'DAA-udgave' ? 'Kilden' : 'Udgaven'} er gemt, men kildelisten kunne ikke hentes igen. Hent siden igen, før du opretter flere. ${oversaetFejl(String((e as Error)?.message ?? e))}`);
     }
   }, []);
   const opretUdgave = useCallback(async () => {
@@ -1719,6 +1720,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       return undefined;
     }
   }, [dryRun, role, aarstalOk, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+
+  // »+ Ny kilde« i kildefeltet (R40-05). refresh: false, så den åbne formular ikke forstyrres.
+  const opretNyKilde = useCallback(async ({ titel, slags, aar }: NyKildeInput): Promise<number | null> => {
+    const res = await run({ art: 'opretKilde', subjektType: 'source', subjektId: '', payload: { titel, slags, aar } }, 'Ny kilde', { refresh: false });
+    if (!res || res.dryRun) return null; // fejlen er vist, og i øvetilstand er intet oprettet
+    const id = res.result != null ? Number(res.result) : null;
+    await hentKilderEfterNyUdgave(id != null ? { id, titel, slags, udgave: null, aar } : undefined); // uden id (tabt svar) vælges kilden på listen
+    return id;
+  }, [run, hentKilderEfterNyUdgave]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -2392,6 +2402,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // ============ RENDER ============
   return (
+    <OpretKildeContext.Provider value={role === 'redaktion' ? opretNyKilde : null}>
     <Ramme adresse={adresse} rolle={session.role} bruger={session.email ?? ''} dryRun={dryRun} dryRunLaast={mediaBusy} onDryRun={setDryRun} onLogout={doLogout}>
       <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
@@ -2523,6 +2534,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       {fortrydDialog}
       <UgemtDialog />
     </Ramme>
+    </OpretKildeContext.Provider>
   );
 
   // ---- Personers OCR-kvalitetsark (Task 9b) ----

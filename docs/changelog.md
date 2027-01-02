@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — »+ Ny kilde« i Redaktionen (#552, R40-05)
+
+En kirkebog, et skifte, en bog, en artikel eller et andet arkivstykke kan nu registreres dér, hvor man vælger kilde til en oplysning, og bliver valgt med det samme. Før kunne man kun skrive
+en note, og læserne så »Redaktionens oplysning« uden kilde. Gælder ikke embeder, skrivemåder og ejerforhold, hvor ordene altid er bogens. Kun web, ingen databaseændring.
+
 ## 2027-01-02 — Redaktionen spørger, før umulige årstal gemmes (#552, R40-02)
 
 Er en person født efter sin død, eller passer et barns fødselsår ikke med en forælders år, spørger siden før »Gem«. Redaktøren kan altid svare »Gem alligevel«, for kilden kan skrive det sådan.
