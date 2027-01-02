@@ -108118,7 +108118,8 @@ END $tillaeg_forhold_felt$;
 -- og stempel, så oprindelsen er bogens. Findes forholdet, stopper alt (TILLAEG_FORHOLD_FINDES): samme person eller en i hendes samme_som-gruppe, samme
 -- mål, og samme rolle og periode, som forholdet har nu, eller som en af dets påstande siger (redaktøren kan have rettet forholdet). Ordene sammenlignes i
 -- navneformen (private.tillaeg_maal_navneform), og en tom periode er ingen periode. To perioder er også ens, når private.laes_periode læser dem til de samme
--- fire grænser (»1712-31« og »1712–1731«). Hverken kilden eller »nævnt som« gør et forhold til et andet. Det gælder også to ens i samme liste og et, et tidligere element har skrevet.
+-- fire grænser (»1712-31« og »1712–1731«), og som tekst regnes streger for ens, for den læste kan være skrevet med en anden end bogens (»ca. 1712-31« og »ca. 1712–31«);
+-- i en rolle er de tegn som andre. Hverken kilden eller »nævnt som« gør et forhold til et andet. Det gælder også to ens i samme liste og et, et tidligere element har skrevet.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_forhold(
   p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_forhold$
@@ -108131,6 +108132,7 @@ DECLARE
   f jsonb; v_art text; v_maal bigint; v_rolle text; v_periode text; v_laest record; v_citat text; v_type text; v_rolle_ev jsonb; v_periode_ev jsonb;
   v_relation bigint; v_assertion bigint; v_citation bigint; v_conclusion bigint; v_promotion uuid; v_valideret record;
   v_svar jsonb[]:='{}'; v_bevisled jsonb[]:='{}'; n integer;
+  c_streg constant text:=U&'[\2010-\2015\2212]';   -- de streger, private.laes_periode også læser som bindestreg
 BEGIN
   IF (p_noegle ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
   SELECT * INTO v_forslag FROM private.interpretation_current WHERE interpretation_key=p_noegle::uuid;
@@ -108260,7 +108262,7 @@ BEGIN
                 CROSS JOIN LATERAL (SELECT r.rolle,r.periode_raw
                   UNION ALL SELECT coalesce(a.vaerdi_tekst,r.rolle),a.date_raw FROM public.assertion a WHERE a.target_type='relation' AND a.target_id=r.id) x(rolle,periode)
                 WHERE r.objekt_type=v_art AND r.objekt_id=v_maal AND private.tillaeg_maal_navneform(x.rolle)=private.tillaeg_maal_navneform(v_rolle)
-                  AND (coalesce(private.tillaeg_maal_navneform(x.periode),'')=coalesce(private.tillaeg_maal_navneform(v_periode),'')
+                  AND (coalesce(private.tillaeg_maal_navneform(regexp_replace(x.periode,c_streg,'-','g')),'')=coalesce(private.tillaeg_maal_navneform(regexp_replace(v_periode,c_streg,'-','g')),'')
                     OR (v_laest.status='laest' AND EXISTS (SELECT 1 FROM private.laes_periode(x.periode) l WHERE l.status='laest'
                       AND (l.start_min,l.start_max,l.end_min,l.end_max) IS NOT DISTINCT FROM (v_laest.start_min,v_laest.start_max,v_laest.end_min,v_laest.end_max))))) THEN
       RAISE EXCEPTION 'TILLAEG_FORHOLD_FINDES';
@@ -108300,6 +108302,8 @@ BEGIN
 END $tillaeg_trin_forhold$;
 
 -- Afslutningen som før, og med en gren for forhold og nye mål. Citatets steder, rækkerne og godkendelsens liste holdes op mod hinanden her, så et trin, der tager fejl, ikke kan udgives.
+-- Trinnet skriver selv både rækkerne og bindingens bevis, så deres indbyrdes enighed siger intet: beviset holdes op mod det godkendte led (rolle, periode, »nævnt som« og mål), og
+-- bindingen (private.relation_binding_ok) mod rækkerne. Hvert godkendt led skal også være blevet til en række; ellers kunne et glemt led udgives som færdigt.
 CREATE OR REPLACE FUNCTION public.red_tillaeg_afslut(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE
@@ -108350,7 +108354,8 @@ BEGIN
         JOIN public.organisation o ON o.id=CASE WHEN w.tabel='organisation' THEN (w.pk->>'id')::bigint END
     ), led AS MATERIALIZED (
       -- Hvert godkendt forhold, og de rækker, det ifølge kvitteringen blev til. Kun autorisationen har stederne til citatet.
-      SELECT f.led->'citat' AS citat,f.led->'maal' AS maal,e.payload#>ARRAY['result_receipt','forhold',(f.nr-1)::text] AS svar
+      SELECT f.led->'citat' AS citat,f.led->'maal' AS maal,f.led->'rolle' AS rolle,f.led->'periode' AS periode,f.led->'naevnt_som' AS naevnt_som,
+        e.batch_id,e.element_id,e.payload#>ARRAY['result_receipt','forhold',(f.nr-1)::text] AS svar
       FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg' AND e.payload->>'trin'='forhold'
       JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
       CROSS JOIN LATERAL jsonb_array_elements(a.authorized_elements->e.element_id->'forhold') WITH ORDINALITY f(led,nr)
@@ -108421,9 +108426,16 @@ BEGIN
                   AND (a.vaerdi_tekst,a.date_raw,a.date_qualifier) IS NOT DISTINCT FROM (h.rolle,h.periode_raw,h.period_type)
                 JOIN egne_konklusioner k ON k.target_type='relation' AND k.target_id=h.id AND k.valgt_assertion_id=a.id
                 JOIN egne_citationer c ON c.assertion_id=a.id AND to_jsonb(c.id)=l.svar->'citation_id'
+                -- Kvitteringens binding er til netop den påstand og leddets eget forslag, og dens bevis er det godkendte: steder, som de er, og en læst tekst som sum.
+                JOIN private.interpretation_promotion t ON t.id=(l.svar->>'promotion_id')::uuid AND t.target_type='assertion' AND t.target_id=a.id
+                  AND t.evidence=jsonb_build_object('operation','tillaeg','batch_id',l.batch_id,'maal_id',h.objekt_id,'naevnt_som',l.naevnt_som,
+                    'rolle',CASE WHEN l.rolle ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(l.rolle->>'tekst','UTF8')),'hex')) ELSE l.rolle END,
+                    'periode',CASE WHEN l.periode ? 'tekst' THEN jsonb_build_object('sha256',encode(sha256(convert_to(l.periode->>'tekst','UTF8')),'hex')) ELSE l.periode END)
+                JOIN private.interpretation i ON i.id=t.interpretation_id AND i.interpretation_key::text=(private.tillaeg_element_led(l.element_id))[2]
               WHERE l.svar->'relation_id'=to_jsonb(h.id)
                 AND coalesce(l.maal->'id',(SELECT to_jsonb(n.id) FROM nye_maal n WHERE n.noegle=l.maal->>'ny'))=to_jsonb(h.objekt_id))<>1
-      ) OR EXISTS (
+      -- Og den anden vej: hvert godkendt forhold er skrevet.
+      ) OR (SELECT count(*) FROM led)<>(SELECT count(*) FROM egne_forhold) OR EXISTS (
         SELECT 1 FROM egne_paastande a WHERE a.target_type<>'fact' AND NOT (a.target_type='relation' AND EXISTS (SELECT 1 FROM egne_forhold h WHERE h.id=a.target_id))
       ) THEN 'TILLAEG_SKRIVNING_UVENTET'
       -- De nye mål er præcis dem på godkendelsens liste, og hvert har mindst ét af importens forhold.
