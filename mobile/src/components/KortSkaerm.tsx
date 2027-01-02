@@ -102,11 +102,13 @@ export default function KortSkaerm({ fane = false, slug }: { fane?: boolean; slu
   const stedgodser = useMemo(() => steder.filter(({ slags }) => slags === 'gods'), [steder]);
   // Har læseren selv valgt lag, er det dem, overblikket viser.
   const godserFoerst = roligt && filtre.lag.length === KORT_LAG.length && stedgodser.length > 0 && stedgodser.length < steder.length;
-  const kunGodser = godserFoerst && !alleSlags;
+  // »Andre steder« har intet tal på kortet og kan ligge langt fra hinanden: så tegnes stederne selv på alle afstande.
+  const visAndre = landsdelsvalg?.id === OEVRIGE;
+  const kunGodser = godserFoerst && !alleSlags && !visAndre;
   const paaAfstand = kunGodser ? stedgodser : steder;
-  const overblik = useMemo<KortOverblik | null>(() => roligt ? {
+  const overblik = useMemo<KortOverblik | null>(() => roligt && !visAndre ? {
     kunGodser, landsdele: stederPrLandsdel(paaAfstand).landsdele.map(({ landsdel: { id, navn, lat, lon }, steder: s }) => ({ id, navn, lat, lon, antal: s.length })),
-  } : null, [roligt, kunGodser, paaAfstand]);
+  } : null, [roligt, visAndre, kunGodser, paaAfstand]);
   const listensSteder = afstand === 'alt' ? steder : paaAfstand;
   const landsdele = useMemo(() => {
     if (!roligt) return [];

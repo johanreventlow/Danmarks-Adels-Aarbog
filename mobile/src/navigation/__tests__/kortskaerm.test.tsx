@@ -798,6 +798,20 @@ describe('det fælles kort med flere slægter', () => {
     expect(screen.getByRole('header', { name: 'Landsdele' })).toBeOnTheScreen();
   });
 
+  test('»Andre steder« tegnes på kortet på enhver afstand: de har intet landsdelstal', () => {
+    mockStartzoom = 5;
+    const iWien = { ...foedsel, placeId: 'wien', navn: 'Prøvestad', lat: 48.2, lon: 16.4 };
+    const godsIRom = { ...gods, placeId: 'rg', estateId: 'rom', navn: 'Prøvevilla', lat: 41.9, lon: 12.5 };
+    useStore.setState({ ...flere, geo: { points: [...punkter, iWien, godsIRom], byPerson: { '1': [paaFyn, iWien] }, byEstate: { gods: fynsGods, jysk: jyskGods, rom: godsIRom } } } as never);
+    render(<KortSkaerm fane />);
+    fireEvent.press(screen.getByRole('button', { name: 'Andre steder, 1 gods' }));
+    expect(mockKort.overblik).toBeNull();
+    expect(screen.getByRole('header', { name: 'Andre steder · 2 steder' })).toBeOnTheScreen();
+    expect(screen.queryByText(/^Kun godser vises/)).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: 'Vis hele Danmark' }));
+    expect(mockKort.overblik).not.toBeNull();
+  });
+
   test('Android: Tilbage går fra landsdelen til hele Danmark', () => {
     const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
     visFlere(5);
