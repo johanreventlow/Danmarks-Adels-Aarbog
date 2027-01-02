@@ -3,7 +3,7 @@
 ## 2027-01-02 — Redaktionen spørger, før umulige årstal gemmes (#552, R40-02)
 
 Er en person født efter sin død, eller passer et barns fødselsår ikke med en forælders år, spørger siden før »Gem«. Redaktøren kan altid svare »Gem alligevel«, for kilden kan skrive det sådan.
-Der spørges, når man skriver en fødsel eller død, opretter en person, og når man tilføjer eller flytter et barn eller tilføjer den anden part. Usikre datoer giver ikke et spørgsmål.
+Der spørges, når man skriver eller retter en fødsel eller død på personens side, opretter en person, og når man tilføjer eller flytter et barn eller tilføjer den anden part. Usikre datoer giver ikke et spørgsmål.
 Appens regel er flyttet til `@daa/core` og advarer nu også, når en forælder var over 80 år ved fødslen. En dato, der ikke findes (»31. februar 1690«), vises nu som ikke forstået og gemmes
 som tekst uden datogrænser på web og i appen. Ingen databaseændring.
 

@@ -20,6 +20,8 @@ test('egne år: født efter død giver en linje, også når datoen står i sit e
   expect(aarstalslinjer(dato('2', 'doed', '1741'), grundlag)).toEqual([]);
   // Den første oplysning i et tomt felt har sin egen handling.
   expect(aarstalslinjer(dato('1', 'doed', '1690', { art: 'fakta' }), grundlag)[0]).toBe('Far Prøve er født 1692 og død 1690.');
+  // En rettet læsefejl.
+  expect(aarstalslinjer({ art: 'retLaesefejl', subjektType: 'person', subjektId: '1', felt: 'doed', payload: { ny: { date_raw: '1690' } } }, grundlag)[0]).toBe('Far Prøve er født 1692 og død 1690.');
 });
 
 test('usikre og ulæselige datoer og andre felter giver intet spørgsmål', () => {

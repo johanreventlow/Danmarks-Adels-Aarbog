@@ -196,6 +196,16 @@ describe('kontrakten', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
     await waitFor(() => expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull());
   });
+  test('R40-02: en rettet læsning med et umuligt årstal spørger først, og »Annullér« sender intet', async () => {
+    vi.mocked(fetchRedaktionPersoner).mockResolvedValueOnce([{ id: NY, navn: 'Henrik Eksempel', aar: '', born: null, doed: 1699, levende: false, privat: false, efternavnAfledt: false, staged: false }]);
+    await aaben();
+    let svar: Promise<Gemt | undefined>;
+    act(() => { svar = mocks.kontrakt!.gemOcrFelt({ ...ocr, felt: 'foedsel', korrigeret: { raw: '1700' } }, tekst); });
+    expect((await screen.findByRole('dialog', { name: 'Kan årstallene passe?' })).textContent).toContain('Henrik Eksempel er født 1700 og død 1699.');
+    fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+    await act(async () => { expect(await svar).toBeUndefined(); });
+    expect(kald('red_ret_ocr_felt')).toEqual([]);
+  });
   test('en fejl fra gemOcrFelt går til formularen uden kvittering', async () => {
     await aaben();
     ocrSvar = () => ({ data: null, error: { message: 'OCR_FINGERPRINT_STALE', code: 'P0001' } });

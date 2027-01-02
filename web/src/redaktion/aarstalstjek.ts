@@ -71,11 +71,12 @@ export function aarstalslinjer(c: Change, grundlag: AarstalsGrundlag, kobling?: 
     aendret.set('', { navn: String(p.navn ?? ''), foedsel: aarAf(p.foedtRaw), doed: aarAf(p.doedRaw) });
     return [...egne(''), ...(kobling ? koblet(kobling) : [])];
   }
-  const skriverAar = ['redigerOplysning', 'tilfoejOplysning', 'opretFakta', 'fakta'].includes(c.art)
+  const skriverAar = ['redigerOplysning', 'tilfoejOplysning', 'opretFakta', 'fakta', 'retLaesefejl'].includes(c.art)
     && c.subjektType === 'person' && (c.felt === 'foedt' || c.felt === 'doed');
   if (!skriverAar) return koblet(c);
   const id = String(c.subjektId);
-  const aar = aarAf(p.dateRaw ?? c.vaerdi);
+  // En rettet læsefejl har den nye dato i payload.ny (byggOcrPaastand).
+  const aar = aarAf(p.dateRaw ?? (p.ny as { date_raw?: unknown } | undefined)?.date_raw ?? c.vaerdi);
   if (aar == null) return [];
   // Kun det år, der skrives: en gammel uoverensstemmelse i det andet felt er ikke det, der bliver gemt nu.
   aendret.set(id, { ...person(id), [c.felt === 'foedt' ? 'foedsel' : 'doed']: aar });

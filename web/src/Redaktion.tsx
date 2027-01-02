@@ -1630,18 +1630,19 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const aarstalsgrundlag = useRef<AarstalsGrundlag>({ persons: [], familier: [] });
   aarstalsgrundlag.current = { persons, model, aabenFamilie: entity === 'person' && recordId && familie ? { personId: recordId, familie } : undefined,
     familier: Array.isArray(familieArk) ? familieArk : [] };
+  // R40-02: år, der ikke kan passe sammen, giver et spørgsmål, før noget sendes. Nej = intet gemt, og formularen bliver stående.
+  const aarstalOk = useCallback(async (change: Change, kobling?: Change): Promise<boolean> => {
+    const linjer = role === 'redaktion' ? aarstalslinjer(change, aarstalsgrundlag.current, kobling) : [];
+    return !linjer.length || new Promise<boolean>((svar) => spoergAarstalRef.current({
+      titel: 'Kan årstallene passe?', tekst: linjer.map((l) => <div key={l}>{l}</div>), knap: 'Gem alligevel',
+      fortrydelse: 'Skriver kilden det sådan, kan du godt gemme det.', udfoer: async () => svar(true), annuller: () => svar(false),
+    }));
+  }, [role]);
   const run = useCallback(async (change: Change, titel: string,
     options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean;
       aarstal?: 'spurgt' | Change }) => {
-    // R40-02: år, der ikke kan passe sammen, giver et spørgsmål, før noget sendes. Nej = intet gemt, og formularen bliver stående.
     // aarstal: 'spurgt' = der er allerede svaret; en ændring = den kobling, der følger efter oprettelsen.
-    if (role === 'redaktion' && options?.aarstal !== 'spurgt') {
-      const linjer = aarstalslinjer(change, aarstalsgrundlag.current, options?.aarstal);
-      if (linjer.length && !await new Promise<boolean>((svar) => spoergAarstalRef.current({
-        titel: 'Kan årstallene passe?', tekst: linjer.map((l) => <div key={l}>{l}</div>), knap: 'Gem alligevel',
-        fortrydelse: 'Skriver kilden det sådan, kan du godt gemme det.', udfoer: async () => svar(true), annuller: () => svar(false),
-      }))) return undefined;
-    }
+    if (options?.aarstal !== 'spurgt' && !await aarstalOk(change, options?.aarstal)) return undefined;
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
@@ -1715,7 +1716,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       }
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+  }, [dryRun, role, aarstalOk, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -2356,6 +2357,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined }),
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.
     gemOcrFelt: async (input, tekst) => {
+      if (!await aarstalOk({ art: 'retLaesefejl', subjektType: 'person', subjektId: input.personId, felt: input.felt === 'foedsel' ? 'foedt' : input.felt, payload: { ny: { date_raw: input.korrigeret?.raw } } })) return undefined;
       if (!erAktuelRef.current()) throw new LoggetUdFejl();
       begyndSkrivning();
       const teknisk = tekniskKald({ fn: 'red_ret_ocr_felt', args: { ...input } });
