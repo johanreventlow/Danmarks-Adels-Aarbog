@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-02 — Ny menu og forside, og kort og stamtræ som i de godkendte prøver
+
+Menuen er nu **Slægter · Stamtræ · Kort · Søg** i samme rækkefølge på web og i appen. `/slaegter` viser alle slægter, og forsiden viser højst seks: dem, man følger, derefter dem, man senest har
+besøgt. Kortet på web fylder nu hele fladen: valgene er piller øverst, tidslinjen ligger fast nederst, og panelet til højre fortæller, hvad kortet viser; på telefon er det et ark i bunden.
+Stamtræet fylder også hele fladen med valgene i hjørnerne, og personpanelet viser forældre, ægteskaber og børn. »Gennemse hele slægten« er flyttet ind i »Viser«. Appens kort har de samme
+piller med de samme ord. Kartouche, kompas og målestok er væk fra de store webkort. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
 
 31 portrætter fra årbøgerne er lagt ind og koblet til personerne: 25 fra DAA 1929 og 6 fra DAA 1948. 13 af dem viser indgiftede hustruer. Billedteksten er skåret fra og bruges som titel.

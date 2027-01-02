@@ -50,8 +50,8 @@ test('en sides fil svarer 404: resten står, andre sider virker, og genindlæsni
   await expect(page.getByRole('heading', { name: 'Siden kunne ikke hentes' })).toBeVisible();
   const menu = page.getByRole('navigation', { name: 'Hovedmenu' });
   await expect(menu).toBeVisible();
-  await menu.getByRole('link', { name: 'Personer' }).click();
-  await expect(page.getByLabel('Søgeord')).toBeVisible();
+  await menu.getByRole('link', { name: 'Slægter' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Slægter' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Siden kunne ikke hentes' })).toHaveCount(0);
   await page.goBack();
   fil.spaerret = false;

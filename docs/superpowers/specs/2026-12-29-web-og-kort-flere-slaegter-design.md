@@ -1,7 +1,7 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status:** designudkast fra brainstorm med projektejeren 28/12-2/1. **Ikke godkendt til bygning.** Afgjort er kun det, der står under
-»Afgjort«; resten er forslag. Næste skridt er de åbne spørgsmål, derefter review og en plan pr. spor.
+**Status 2/1-2027:** A1, B1, A3 og B2 er bygget og på main. A2 (menu, `/slaegter` og forside) og rettelsen af kortets og stamtræets udseende
+efter de godkendte prøver bygges i samme PR. Tilbage: kortets valg i adressen, startsiden »Hvem vil du begynde med?«, »Det er min forfar« på web og #792.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
 
@@ -60,6 +60,9 @@ vælge personen på.
 - Person, slægter og periode kan stå i adressen, så et udsnit kan deles. Det er altid query-parametre, aldrig nye sti-led (robotter, jf.
   CLAUDE.md). Kortets position bliver i `#hash` (#652). *Afviger fra #652, som holder filtre ude af adressen; skal afgøres.*
 
+**De sidste tre spørgsmål (2/1, `docs/decisions.md` 2027-01-02):** ægtefæller uden egen slægt tæller med, når søgningen afgrænses til en slægt.
+Kortets valg må stå i adressen, dog aldrig »Dine aner«. Et sted kan senere være en egen start; en periode er kun et filter.
+
 ## Spor A: web
 
 ### A1. Søgning (web og mobil, reglerne i `packages/core/src/soeg.ts`)
@@ -99,6 +102,8 @@ blandt resultaterne.
 - Generationernes navne og fødselsår står til venstre. Et panel viser personen, uden at man forlader træet.
 - Våbnene står i farve i træet, også ved personer. Personer uden våben har intet.
 - Slægtens egen side beholder kolonnerne under navnet »Aarbogen«.
+- Valgene svæver i hjørnerne over træet: »Viser«, fremhæv slægt og søgefeltet øverst; Familie, Slægt, Aarbogen, antal led og »I familie?« nederst. Panelet viser forældre,
+  ægteskaber og børn. »Gennemse hele slægten« ligger i »Viser«.
 - Ikke prøvet: rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og
   print. Ingen læsere har prøvet det. Det er ikke talt, hvor ofte en ane står to steder i de rigtige data.
 
@@ -148,6 +153,7 @@ eller flere slægter og en genvej til ens egne aner. Filtrene kan altid ses. Tab
 - **Et gods** viser sin historie som en bjælke med ejerslægternes våben. Huller står som »Ingen ejer oplyst«; derefter kan alle ejere åbnes.
 - **En persons kort** begynder med egne steder fra personens side og med anerne fra »Dine aner«.
 - **Steder uden for Danmark** har deres egen linje (Holsten, Skåne …). Kortet åbner på Danmark.
+- **Udseendet:** kortet fylder hele fladen. Valgene er piller øverst til venstre, tidslinjen ligger fast nederst, og panelet til højre siger, hvad kortet viser (et ark i bunden på telefon).
 - **Tilbage** husker valg og udsnit. På telefon står alle valg på to linjer.
 
 Ikke prøvet: rigtige data og grundkort, fysisk telefon, skærmlæser og deling. Ingen læsere har prøvet det.
@@ -181,8 +187,3 @@ B2 kommer efter A3, fordi det bruger det samme personvalg.
 
 Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver et trin alligevel en databaseændring, får det sin egen spec.
 
-## Åbne spørgsmål til projektejeren
-
-1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det? (Kortet kan søge efter et sted fra 2/1.)
-2. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
-3. Må kortets valg stå i adressen, så det kan deles?
