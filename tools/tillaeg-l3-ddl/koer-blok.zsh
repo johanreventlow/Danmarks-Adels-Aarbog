@@ -182,7 +182,7 @@ MILJOE=prod; (( TEST )) && MILJOE=testbase; [[ $TILSTAND != generalproeve ]] || 
 PRAEFIKS=daa-prod; (( TEST )) && PRAEFIKS=daa-test
 if [[ $TILSTAND == generalproeve ]]; then UKENDT='Det gælder kun kopien'; SE_EFTER='Det gælder kun kopien'
 else
-  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«)'
+  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Når noget går galt«)'
   SE_EFTER='Blokken ER lagt på; kør den ikke igen, kør --efter'
   [[ $TILSTAND != fortryd ]] || SE_EFTER='Blokken ER fjernet; kør --foer'
 fi
