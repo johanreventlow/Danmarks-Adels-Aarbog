@@ -47,9 +47,11 @@ Blokken ændrer tolv funktioner, tilføjer ti og lægger syv regler ind (godser,
 | Låsen ved tilbagerulningen | 44-51 millisekunder |
 | Opslag af fakta for 200 personer, før og efter | 16,0 og 16,0 millisekunder (ingen forskel ud over støj) |
 
+Tiden svinger med, hvad maskinen ellers laver: i kørescriptets egen prøve holdt udrulningen låsen 22 millisekunder den ene gang og 107 den anden, og tilbagerulningen 59 og 153.
+
 Selve kontrollen af 8.000 bindinger gik fra 325 til 333 millisekunder for dem, der gælder, og fra 201 til 254 for dem, der ikke gør. Det sidste er 26 % mere, men kun 0,007 millisekund pr. binding.
 
-**Tallene kan ikke omregnes til prod.** Den forrige blok af samme slags (L2) holdt låsen 86 millisekunder i prod og under 20 lokalt. Et skøn er derfor omkring 0,1 sekund, men det er et skøn.
+**Tallene kan ikke omregnes til prod.** Den forrige blok af samme slags (L2) holdt låsen 86 millisekunder i prod og under 20 lokalt. Et skøn er derfor 0,1 til 0,3 sekund, men det er et skøn.
 Det sikre er grænserne: kan scriptet ikke få låsen inden for 0,3 sekund, giver det op, lader gæsterne komme til og prøver igen, højst 10 gange. Hver sætning under låsen stoppes efter
 1 sekund, og så er intet ændret. Generalprøven stopper, hvis låsen varer over 1 sekund, eller opslaget bliver over 10 % langsommere.
 
