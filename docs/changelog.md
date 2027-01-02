@@ -79,8 +79,10 @@ personen er gift med eller barn af. På web står valget i adressen (`/soeg?slae
 ## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
 
 Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
-eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Kræver blokken `tillaeg-l3` i
 databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
+
+De 105 oplysninger er i prod samme dag: 109 forhold på 29 personer, 19 nye godser og 34 nye organisationer (`docs/database-historik.md` §145 og §146).
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 
