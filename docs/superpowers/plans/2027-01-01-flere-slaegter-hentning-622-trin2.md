@@ -239,13 +239,13 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 **Filer:** `packages/core/src/types.ts` (`FamilieModel.ikkeHeltHentet?: ReadonlySet<string>`; udsnittet har allerede feltet), `stortTrae.ts` og dens tests, `tests/sql/fixtures/udsnit-622-data.sql`.
 
-- [ ] Føj en mor på kanten med et barn af en anden mand, uden for udsnittet, til testdata, og skriv `udsnit-622.json` og `udsnit-622-redaktoer.json` igen. Uden hende er der måske ingen forskel at fange.
-- [ ] Test over begge filer, for hver person i `slaegtModel.persons` som midte, i fire opsætninger (Familie; Familie på smal skærm; Slægt med tre og med seks led), også med børn og søskende foldet ud: træet af udsnittet er lig træet af hele
+- [x] Testdata har allerede begge tilfælde (midte 920002, kortet 920008; midte 920004, kortet 920014), så intet blev føjet til.
+- [x] Test over begge filer, for hver person i `slaegtModel.persons` som midte, i fire opsætninger (Familie; Familie på smal skærm; Slægt med tre og med seks led), også med børn og søskende foldet ud: træet af udsnittet er lig træet af hele
       registret, bortset fra det, mærkerne dækker. Testen skal ramme mindst ét af hvert mærke og fejle, når et af dem fjernes.
-- [ ] `TraeKort.soeskendeUkendt?: boolean`: sat af `opstilTrae`, når en af personens forældre er i `ikkeHeltHentet`. Da sættes `soeskende` ikke, så knappen ikke vises. Søskende, der står som kort ved midten, bliver stående.
-- [ ] `TraeKort.boernUkendt?: boolean`: sat, når personen selv er i `ikkeHeltHentet`. Da sættes `boern` ikke, og der er ingen foldeknap. Kendt tilfælde i testdata: midte 920004, tre led, kortet 920014.
-- [ ] Test, at alt er uændret, når feltet ikke er sat. Mobilen bruger `byggFokusRaekker` og `tree.ts`, som ikke ændres.
-- [ ] Commit: `feat(core): stamtræet ved, hvem der ikke er hentet helt (#622)`
+- [x] Et antal, der ikke kendes, er `undefined`, og så er der ingen foldeknap: `soeskende`, når en af personens forældre er i `ikkeHeltHentet`, og `boern`, når personen selv er. Bygget uden særskilte mærker
+      (`soeskendeUkendt`/`boernUkendt`), som planen først havde. Søskende, der står som kort ved midten, bliver stående.
+- [x] Test, at alt er uændret, når feltet ikke er sat. Mobilen bruger `byggFokusRaekker` og `tree.ts`, som ikke ændres.
+- [x] Commit: `feat(core): stamtræet ved, hvem der ikke er hentet helt (#622)`
 
 ### Opgave 8: Stamtræet begynder med slægten
 
@@ -253,43 +253,43 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 **Skiftet**
 
-- [ ] `udsnitsside` gælder også `tree`, når adressen har en slægt. På stamtræet er `udsnit` null, så snart `model` findes, og `modelSynlig` regnes af det, så beskeden om manglende oplysninger virker efter skiftet. `useUdsnit` selv bliver
+- [x] `udsnitsside` gælder også `tree`, når adressen har en slægt. På stamtræet er `udsnit` null, så snart `model` findes, og `modelSynlig` regnes af det, så beskeden om manglende oplysninger virker efter skiftet. `useUdsnit` selv bliver
       ved det viste udsnit, og det skal slægtens side og kort fortsat gøre.
-- [ ] Én `traeModel` (`model ?? udsnittets`). Den erstatter `model` i: linjefilteret, andre navne til søgningen, `traePath`, `backName`, effekten, der følger adressen, `TreeView`, `StartFra` og panelet til højre. Typetjekket fanger dem ikke,
+- [x] Én `traeModel` (`model ?? udsnittets`). Den erstatter `model` i: linjefilteret, andre navne til søgningen, `traePath`, `backName`, effekten, der følger adressen, `TreeView`, `StartFra` og panelet til højre. Typetjekket fanger dem ikke,
       for `null` er tilladt dér. Hver skal ses virke i en test, før resten lander.
-- [ ] `modelIBaggrund` er også sand for stamtræet, for alle roller, når træet er vist, og panelets biografi er hentet eller panelet er lukket. Aldrig samtidig med udsnittets eget kald.
-- [ ] Besiddelsernes slægter (`public_besiddelse_slaegter`) hentes kun til slægtens side og kort, ikke til stamtræet, og stamtræet viser ikke deres fejl.
-- [ ] Test for gæst, medlem og redaktør: ét `public_slaegt_udsnit`, træet vises, derefter ét `loadModel`. Med en ikke-udgivet slægt for redaktøren.
-- [ ] Test skiftet med en `loadModel`, der holdes tilbage: fold søskende ud, vælg en anden person, skift til Slægt, flyt træet, og lad så resten lande. Midten, udsnittet af fladen, valgt person, »‹ Tilbage« og adresse er uændrede, intet
+- [x] `modelIBaggrund` er også sand for stamtræet, for alle roller, når træet er vist, og panelets biografi er hentet eller panelet er lukket. Aldrig samtidig med udsnittets eget kald.
+- [x] Besiddelsernes slægter (`public_besiddelse_slaegter`) hentes kun til slægtens side og kort, ikke til stamtræet, og stamtræet viser ikke deres fejl.
+- [x] Test for gæst, medlem og redaktør: ét `public_slaegt_udsnit`, træet vises, derefter ét `loadModel`. Med en ikke-udgivet slægt for redaktøren.
+- [x] Test skiftet med en `loadModel`, der holdes tilbage: fold søskende ud, vælg en anden person, skift til Slægt, flyt træet, og lad så resten lande. Midten, udsnittet af fladen, valgt person, »‹ Tilbage« og adresse er uændrede, intet
       kort forsvinder (der må komme flere), og panelets detaljer hentes ikke igen, heller ikke efter mere end ti sekunder som redaktør. Det kræver, at effekten bag panelet følger indholdet af `fokusMedlemmer` og `udgaveKontekst`, ikke objekterne. Derefter virker »‹ Tilbage« gennem alle skridt.
-- [ ] Test uden `?fokus=`: startpersonen er den samme før og efter skiftet, også når læserens egen person er i en anden slægt.
-- [ ] Test med »Bogmærker« valgt i træets søgning: listen og knappen bliver stående under skiftet. I dag tømmes bogmærkerne, når id-kortet skifter; behold de viste, til de nye er hentet, men aldrig på tværs af login og logout.
-- [ ] Udsnit, der ikke findes (`null`), fejler eller giver `brugFuld`: som på slægtens side. Et `brugFuld` henter kun hele registret én gang.
+- [x] Test uden `?fokus=`: startpersonen er den samme før og efter skiftet, også når læserens egen person er i en anden slægt.
+- [x] Test med »Bogmærker« valgt i træets søgning: listen og knappen bliver stående under skiftet. I dag tømmes bogmærkerne, når id-kortet skifter; behold de viste, til de nye er hentet, men aldrig på tværs af login og logout.
+- [x] Udsnit, der ikke findes (`null`), fejler eller giver `brugFuld`: som på slægtens side. Et `brugFuld` henter kun hele registret én gang.
 
 **Det, der venter på resten**
 
-- [ ] `Folgesvend` holder på den ventende handling som data, ikke som en funktion, der ville bruge den gamle model: `{ slags: 'aarbog' | 'iFamilie' | 'vaelg' | 'midte' | 'adresse'; id: string | null }`. Højst én; en ny erstatter den. Den
+- [x] `Folgesvend` holder på den ventende handling som data, ikke som en funktion, der ville bruge den gamle model: `Ventende` i `web/src/data/traeResten.ts`. Aarbogen og adressen er ikke med: siden ved af sig selv, at de venter. Højst én; en ny erstatter den. Den
       udføres efter den første tegning med hele registret og glemmes ved et nyt valg, en ny side, login og logout. Test hver af de fire.
-- [ ] Porten ligger, før noget ændres: i `StortTrae` før `egetValg`, `gem` og `onNoter`, også i `aabnGren` og `visVeje`, som selv vælger en person bagefter; i `TreeView` før skiftet til Aarbogen. »Senest set« noteres først, når handlingen udføres.
-- [ ] Aarbogen og »I familie?« fra træet; et kort på kanten; en indgiftet fra en anden slægt. Hver har en test, hvor svaret er det samme som med hele registret fra start.
-- [ ] `?fokus=` på en person uden for `slaegtModel.persons`, også på kanten, og et gammelt id: vises et træ allerede, bliver det stående med »Henter …« (ellers fjernes `StortTrae`, og »‹ Tilbage« er tabt); ellers siger siden »Henter …«. Adressen røres ikke, og den nuværende nødløsning (startpersonen) gælder først, når heller ikke hele registret har personen.
-- [ ] Fejler hentningen i baggrunden, siger siden intet, og træet kan stadig bruges. Trykker læseren derefter på noget, der kræver resten, hentes igen, og en ny fejl vises med »Prøv igen« ved handlingen, ikke som en fejlside.
-- [ ] »I familie?« siger aldrig »ingen forbindelse« af et udsnit.
-- [ ] »Senest set« fra en anden slægt kommer frem, når resten lander, og det gemte er uændret imens.
-- [ ] Træets søgning og linjefilter giver de samme fund før og efter skiftet.
-- [ ] Commit: `feat(web): stamtræet begynder med slægten (#622)`
+- [x] Porten ligger, før noget ændres: i `StortTrae` før `egetValg`, `gem` og `onNoter`, også i `aabnGren` og `visVeje`, som selv vælger en person bagefter; i `TreeView` før skiftet til Aarbogen. »Senest set« noteres først, når handlingen udføres.
+- [x] Aarbogen og »I familie?« fra træet; et kort på kanten; en indgiftet fra en anden slægt. Hver har en test, hvor svaret er det samme som med hele registret fra start.
+- [x] `?fokus=` på en person uden for `slaegtModel.persons`, også på kanten, og et gammelt id: vises et træ allerede, bliver det stående med »Henter …« (ellers fjernes `StortTrae`, og »‹ Tilbage« er tabt); ellers siger siden »Henter …«. Adressen røres ikke, og den nuværende nødløsning (startpersonen) gælder først, når heller ikke hele registret har personen.
+- [x] Fejler hentningen i baggrunden, siger siden intet, og træet kan stadig bruges. Trykker læseren derefter på noget, der kræver resten, hentes igen, og en ny fejl vises med »Prøv igen« ved handlingen, ikke som en fejlside.
+- [x] »I familie?« siger aldrig »ingen forbindelse« af et udsnit.
+- [x] »Senest set« fra en anden slægt kommer frem, når resten lander, og det gemte er uændret imens.
+- [x] Træets søgning og linjefilter giver de samme fund før og efter skiftet.
+- [x] Commit: `feat(web): stamtræet begynder med slægten (#622)`
 
 ### Opgave 9: Startfilen og e2e for stamtræet
 
-- [ ] `tidligeKald.ts`: `tree` med slægt sender udsnittet og de små fælles tabeller, men ikke besiddelsernes slægter; uden slægt som i dag. Kaldene låses med test, og startfilen holder sig under 5 kB.
-- [ ] e2e med et langsomt svar på hele registret: træet kan bruges, mens der ventes; Aarbogen og »I familie?« venter og svarer rigtigt; en ægtefælle fra en anden slægt og tilbage; tastatur og skærmlæsertekst på »Henter …«; smal skærm.
-- [ ] e2e som redaktør med en ikke-udgivet slægt.
-- [ ] Commit: `test(web): stamtræet på tværs af slægter (#622)`
+- [x] `tidligeKald.ts`: `tree` med slægt sender udsnittet og de små fælles tabeller, men ikke besiddelsernes slægter; uden slægt som i dag. Kaldene låses med test, og startfilen holder sig under 5 kB.
+- [x] e2e med et langsomt svar på hele registret: træet kan bruges, mens der ventes; Aarbogen og »I familie?« venter og svarer rigtigt; en ægtefælle fra en anden slægt og tilbage; tastatur og skærmlæsertekst på »Henter …«; smal skærm.
+- [x] e2e som redaktør med en ikke-udgivet slægt.
+- [x] Commit: `test(web): stamtræet på tværs af slægter (#622)`
 
 ### Opgave 10: Samlet kontrol
 
 - [ ] Alle web- og core-tests, `tsc`, byggetesten, `test-udsnit-622.sh` og alle e2e. Kør ikke web-testene i to dele samtidig med e2e; det gav seks falske fejl 2/1.
-- [ ] Gentag målingen ovenfor på en lokal kopi, og kræv 0 forskelle uden mærke.
+- [x] Gentag målingen ovenfor på en lokal kopi, og kræv 0 forskelle uden mærke. 2/1, den færdige kode, gæstens data: 3.236 personer i seks slægter som midte i fire opsætninger, 111.962 kort: 0 mangler, 0 for meget, 0 forkerte antal, 0 flyttet; 295 antal vises først, når resten er hentet.
 - [ ] PR B `[MÅ MERGES]` med mobil-linje og uafhængigt review (Opus, high), særligt om skiftet og den ventende handling.
 - [ ] Når databasen er fri: prøveudgave, og gennemgå mindst ti skift mellem slægter som gæst og som redaktør. Mål åbningen af træet for Reventlow og Ahlefeldt, gammel og ny skiftevis, til træet er tegnet.
 - [ ] Efter merge: 100 åbninger af hver af de fire sider. Skriv tallene i #622, `docs/changelog.md` og her, og opdatér `docs/decisions.md` 2026-12-25 om, hvad der stadig venter.

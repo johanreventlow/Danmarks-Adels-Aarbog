@@ -38,6 +38,7 @@ import { EMPTY_GEO, coordinateRowToExtId, evidensRaekker } from '@daa/core';
 import { bygModel } from '../data/bygModel';
 import { hentAlleSider } from '../test/hentSider';
 import { navigate } from '../router';
+import { gemSenestSet, laesSenestSet } from '../data/traeFokusLager';
 
 type Fil = { slaegter: { id: number; slug: string }[]; fuld: Record<string, never>; opslag: Record<string, number | null>; svar: Record<string, unknown>[] };
 const laes = (navn: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../tests/fixtures', navn), 'utf8')) as Fil;
@@ -168,6 +169,29 @@ describe('træet vises af slægtens udsnit, og resten hentes bagefter', () => {
     expect([harTrae(), mocks.loadModel.mock.calls.length]).toEqual([false, 1]);
     await landResten();
     await waitFor(() => expect(valgt()).toBe(navn(24)));
+  });
+  test('træets søgning og linjer giver de samme fund før og efter', async () => {
+    await start(A);
+    await waitFor(() => expect(harTrae()).toBe(true));
+    await klik(/Gennemse hele slægten/);
+    const fund = () => [...document.querySelectorAll('main a[href*="/person/"], main a[href*="fokus="]')].map((a) => `${a.getAttribute('href')} ${a.textContent}`);
+    const knapper = () => within(screen.getByRole('group', { name: 'Vis' })).getAllByRole('button').map((b) => b.textContent);
+    const foer = [fund(), knapper()];
+    expect([foer[0].length, foer[1].length].every((n) => n > 1)).toBe(true);
+    await landResten();
+    expect([fund(), knapper()]).toEqual(foer);
+  });
+  test('»Senest set« fra en anden slægt kommer frem, når resten er der, og det gemte røres ikke', async () => {
+    const her = new Set((udsnitSvar(GAEST, '920101').data as unknown as { personer: { id: number }[] }).personer.map((p) => p.id));
+    const fremmed = (GAEST.fuld.personer as unknown as { id: number; visning_navn: string; visning_fuldt_navn: string }[]).find((p) => p.id > 920000 && !her.has(p.id))!;
+    gemSenestSet([N(1), String(fremmed.id)]);
+    await start(A);
+    await waitFor(() => expect(harTrae()).toBe(true));
+    const vist = () => within(screen.getByRole('dialog', { name: 'Start fra' })).queryByRole('button', { name: fremmed.visning_fuldt_navn || fremmed.visning_navn }) !== null;
+    await klik('Skift ▾');
+    expect([vist(), laesSenestSet().includes(String(fremmed.id))]).toEqual([false, true]);
+    await landResten();
+    expect(vist()).toBe(true);
   });
   test('kan databasen ikke give et udsnit, hentes hele registret én gang', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'x' } });
