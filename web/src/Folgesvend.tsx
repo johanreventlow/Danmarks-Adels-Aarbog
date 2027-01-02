@@ -496,10 +496,11 @@ export default function Folgesvend() {
   traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
-  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side.
+  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side,
+  // heller ikke når hele registret lander i baggrunden, mens et udsnit vises.
   const nyeIder = udsnit?.canonicalIdById;
   if (nyeIder && Object.keys(nyeIder).some((id) => udsnitsIder[id] !== nyeIder[id])) setUdsnitsIder({ ...udsnitsIder, ...nyeIder });
-  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? udsnitsIder);
+  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, udsnit ? udsnitsIder : model?.canonicalIdById ?? udsnitsIder);
   const saveOrPrompt = useCallback(
     (id: string) => { if (bookmarks.canSave) bookmarks.toggle(id); else setLoginOpen(true); },
     [bookmarks],

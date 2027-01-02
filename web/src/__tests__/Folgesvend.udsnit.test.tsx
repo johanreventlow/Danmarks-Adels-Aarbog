@@ -152,6 +152,21 @@ describe('hvilket grundlag siden bruger', () => {
     await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
   });
+  test('redaktøren: bogmærkerne hentes ikke igen, når resten lander under siden', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.bogmaerker = ['3'];
+    const hentet = () => (mocks.feed as unknown as { bookmarkHydrationVersion: number }).bookmarkHydrationVersion; // tælles op ved hver hentning
+    const resten = udskudt(), model = await mocks.loadModel.getMockImplementation()!();
+    mocks.loadModel.mockReturnValue(resten.p);
+    await start('/slaegt/ask');
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    const foer = hentet();
+    expect(foer).toBeGreaterThan(0);
+    await resten.loes(model);
+    await ro();
+    expect(hentet()).toBe(foer);
+  });
   test('redaktøren: fejler hentningen i baggrunden, siges det ikke på siden', async () => {
     mocks.currentSession.mockResolvedValue(REDAKTOER);
     mocks.loadModel.mockRejectedValue(new Error('net'));
