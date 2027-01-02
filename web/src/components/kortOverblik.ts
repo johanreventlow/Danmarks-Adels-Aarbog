@@ -12,7 +12,7 @@ export type KortOverblik = { kunGodser: boolean; valgt: string | null; steder: R
 export type KortVaaben = { slug: string; navn: string; url: string | null };
 
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
-const OVERBLIK_RADIUS_PX = 70;
+const OVERBLIK_RADIUS_PX = 45; // som i den godkendte prøve: en landsdel deles i omkring 15 klynger
 const ALT_LAG = ['kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => `kort-minitegn-${l}`)];
 export const OVERBLIK_KLIKLAG = ['kort-mellem-klynger', 'kort-mellem', 'kort-graa-mellem', 'kort-vaaben-klynger'];
 const samling = (features: Feature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
@@ -37,8 +37,8 @@ export function saetOverblik(map: maplibregl.Map, overblik: KortOverblik | null,
 
 // ---- Mærker med navn: landsdelenes tal og de få steder, der er løftet frem. Knapper, så de også kan nås med tastatur. ----
 /** Et sted, der står med navn: en landsdels bedst belyste godser, eller dér, hvor de valgte slægter mødes. */
-export type LoeftetSted = { noegle: string; navn: string; lat: number; lon: number; vaaben: readonly KortVaaben[] };
-const LUFT = { x: 110, y: 30 }; // tættere mærker dækker hinanden; så står kun det første
+export type LoeftetSted = { noegle: string; navn: string; lat: number; lon: number; omtrentlig: boolean; vaaben: readonly KortVaaben[] };
+const LUFT = { x: 110, y: 30 }; // tættere navne dækker hinanden; så står kun det første, og de andre beholder deres prik
 
 const knap = (klasse: string, navn: string, tal: string | null, onTryk: () => void) => {
   const el = document.createElement('button');
@@ -66,22 +66,24 @@ export function tegnMaerker(map: maplibregl.Map, overblik: KortOverblik | null, 
     return { el, maerke: new maplibregl.Marker({ element: el, anchor: over ? 'bottom' : 'top', offset: [0, over ? d / 2 : -d / 2] }).setLngLat([l.lon, l.lat]).addTo(map) };
   });
   const steder = loeftede.map((s) => {
-    const { el, b } = knap(s.vaaben.length ? 'ks-loeftet moede' : 'ks-loeftet', s.navn, null, () => onSted(s.noegle));
+    const { el, b } = knap(`ks-loeftet${s.vaaben.length ? ' moede' : ''}${s.omtrentlig ? ' omtrentlig' : ''}`, s.navn, null, () => onSted(s.noegle));
+    el.setAttribute('aria-label', s.navn);
     for (const { navn, url } of s.vaaben) {
       const img = document.createElement(url ? 'img' : 'i');
       if (url) { (img as HTMLImageElement).src = url; (img as HTMLImageElement).alt = ''; } else img.textContent = navn[0] ?? '?';
       b.append(img);
     }
-    return { el, maerke: new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -12] }).setLngLat([s.lon, s.lat]).addTo(map), s };
+    return { el, maerke: new maplibregl.Marker({ element: el, anchor: 'left', offset: [s.vaaben.length ? -10 - 9 * s.vaaben.length : -8, 0] }).setLngLat([s.lon, s.lat]).addTo(map), s };
   });
   const ret = () => {
     const z = map.getZoom();
     for (const { el } of landsdele) el.hidden = z >= (overblik!.valgt === null ? LANDSDEL_MAX_ZOOM : GODSER_MAX_ZOOM);
-    const vist: { x: number; y: number }[] = [];
+    const vist: { x: number; y: number }[] = []; // et sted uden synligt navn har det stadig i knappens etiket
     for (const { el, s } of steder) {
       const p = map.project([s.lon, s.lat]);
-      el.hidden = vist.some((q) => Math.abs(p.x - q.x) < LUFT.x && Math.abs(p.y - q.y) < LUFT.y);
-      if (!el.hidden) vist.push(p);
+      const navn = el.querySelector('span')!;
+      navn.hidden = vist.some((q) => Math.abs(p.x - q.x) < LUFT.x && Math.abs(p.y - q.y) < LUFT.y);
+      if (!navn.hidden) vist.push(p);
     }
   };
   ret();

@@ -148,7 +148,7 @@ export function GeoMap({
   faelles?: boolean;
   /** Tal pr. landsdel og godserne først; null = alle steder på alle afstande. */
   overblik?: KortOverblik | null;
-  /** Steder, der står med navn oven på kortet (kun det fælles kort). */
+  /** Steder, der står for sig selv med navn og derfor ikke tæller med i klyngerne (kun det fælles kort). */
   loeftede?: readonly LoeftetSted[];
   onLandsdel?: (id: string) => void;
   /** Slægterne, hvis våben står ved stederne, og stedernes slægter (stedets nøgle → slug). */
@@ -332,7 +332,8 @@ export function GeoMap({
       if (!sted || !graa || !skygger) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
       // Klyngetallet er layout, ikke data: følg visTal også efter, at laget er oprettet.
       if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(tallene));
-      const almindelige = samling.steder.map((s) => stedFeature(s, false, tallene));
+      const egne = new Set(loeftede.map((s) => s.noegle)); // har deres eget mærke
+      const almindelige = samling.steder.filter((s) => !egne.has(s.noegle)).map((s) => stedFeature(s, false, tallene));
       if (saetVaabenRef.current) {
         for (const f of almindelige) Object.assign(f.properties!, vaabenEgenskaber(stedSlaegter?.get(f.properties!.noegle) ?? [], vaaben));
         if (vistVaaben.current !== vaaben) { vistVaaben.current = vaaben; saetVaabenRef.current(vaaben); }
@@ -365,7 +366,7 @@ export function GeoMap({
     };
     anvendRef.current = anvend;
     anvend();
-  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom, hjemomraadet, start, medFiltre, overblik, vaaben, stedSlaegter, bund]);
+  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom, hjemomraadet, start, medFiltre, overblik, loeftede, vaaben, stedSlaegter, bund]);
 
   // Efter data, så et valgt udsnit vinder over den automatiske tilpasning.
   useEffect(() => {

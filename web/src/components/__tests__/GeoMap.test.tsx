@@ -664,6 +664,13 @@ describe('det fælles kort', () => {
     expect(data['kort-steder'].features.map((f) => f.properties.v0)).toEqual(expect.arrayContaining([true, undefined]));
   });
 
+  it('et sted med sit eget mærke tæller ikke også med i klyngerne', async () => {
+    const loeftede = [{ noegle: stedsnoegle(GODS), navn: GODS.navn, lat: GODS.lat, lon: GODS.lon, omtrentlig: false, vaaben: [] }];
+    const { data } = await monter([SIKKER, GODS], { ekstra: { ...faelles, loeftede } });
+    expect(data['kort-steder'].features.map((f) => f.properties.noegle)).toEqual([stedsnoegle(SIKKER)]);
+    expect(data['kort-mellem'].features).toEqual([]);
+  });
+
   it('på hele fladen får panelet stedet i stedet for en boks, og kortet har egne zoomknapper', async () => {
     const onSted = vi.fn();
     const { udloes } = await monter([GODS], { ekstra: { ...faelles, hele: { bundHoejde: 0, valgt: null, onSted } } });

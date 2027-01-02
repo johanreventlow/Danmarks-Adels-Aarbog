@@ -21,7 +21,7 @@ const map = {
 } as unknown as maplibregl.Map;
 const L = (id: string, antal: number, udland = false) => ({ id, navn: id, udland, lat: 55, lon: 10, antal });
 const overblik: KortOverblik = { kunGodser: true, valgt: null, steder: null, landsdele: [L('fyn', 100), L('lolland', 4), L('skaane', 9, true)] };
-const S = (noegle: string, lon: number) => ({ noegle, navn: noegle, lat: 55, lon, vaaben: [] });
+const S = (noegle: string, lon: number) => ({ noegle, navn: noegle, lat: 55, lon, omtrentlig: false, vaaben: [] });
 beforeEach(() => { maerker.length = 0; zoom = 6; sat.graenser = []; });
 
 it('skyggen beholder sin egen grænse, og en valgt landsdel viser kun sine egne steder', () => {
@@ -48,10 +48,10 @@ it('med en valgt landsdel bliver naboerne stående som ringe, til man er tæt p�
   expect(maerker.map((m) => [m.querySelector('span')!.textContent, m.className, m.hidden])).toEqual([['lolland', 'ks-egn nabo', false], ['skaane', 'ks-egn nabo', false]]);
 });
 
-it('løftede steder, der ville dække hinanden, viger for det første; et navn er aldrig HTML', () => {
+it('løftede steder beholder prikken, men navne, der ville dække hinanden, viger for det første; et navn er aldrig HTML', () => {
   const onSted = vi.fn();
   tegnMaerker(map, null, [S('<b>Et</b>', 10), S('To', 10.1), S('Tre', 12)], false, vi.fn(), onSted);
-  expect(maerker.map((m) => m.hidden)).toEqual([false, true, false]);
+  expect(maerker.map((m) => [m.hidden, m.querySelector('span')!.hidden])).toEqual([[false, false], [false, true], [false, false]]);
   expect(maerker[0].querySelector('span')!.textContent).toBe('<b>Et</b>');
   maerker[2].click();
   expect(onSted).toHaveBeenCalledWith('Tre');

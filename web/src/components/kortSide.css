@@ -58,12 +58,12 @@
 .ks-egn.nabo b { border: 1.5px solid #881a33; background: #fbf8f1; color: #881a33; font-size: 14px; box-shadow: none; }
 .ks-egn.nabo:hover b { background: #f8ecef; }
 .ks-egn.nabo span { font-size: 13px; font-weight: 500; color: #655d4f; }
-.ks-loeftet:not([hidden]) { display: flex; align-items: center; gap: 4px; }
-.ks-loeftet { min-height: 26px; padding: 0 9px; border-radius: 13px; background: rgba(251, 248, 241, .94); box-shadow: 0 2px 8px rgba(34, 31, 26, .18); white-space: nowrap; }
-.ks-loeftet.moede { border: 1.5px solid #881a33; }
-.ks-loeftet:hover { background: #f8ecef; }
-.ks-loeftet b:empty { display: none; }
-.ks-loeftet b { display: flex; gap: 2px; }
+.ks-loeftet { display: flex; align-items: center; gap: 4px; min-height: 26px; white-space: nowrap; }
+.ks-loeftet b { box-sizing: border-box; display: flex; gap: 2px; min-width: 16px; height: 16px; border: 2.5px solid #881a33; border-radius: 8px; background: #881a33; box-shadow: 0 0 0 1.5px #fbf8f1; }
+.ks-loeftet.omtrentlig b { background: #fbf8f1; }
+.ks-loeftet.moede b { height: 26px; align-items: center; padding: 0 6px; border: 2px solid #881a33; border-radius: 13px; background: #fbf8f1; }
+.ks-loeftet span { padding: 2px 6px; border-radius: 6px; background: rgba(251, 248, 241, .9); }
+.ks-loeftet:hover span { background: #f8ecef; }
 .ks-loeftet img { width: 16px; height: 18px; object-fit: contain; }
 .ks-loeftet i { font-style: normal; color: #881a33; }
 .ks-egn:focus-visible, .ks-loeftet:focus-visible { outline: 3px solid #221f1a; outline-offset: 2px; z-index: 4; }

@@ -146,9 +146,10 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const moeder = useMemo(() => (slugs.length > 1 && vaabenvalg ? efterVaegt.filter((s) => (vaabenvalg.stedSlaegter.get(s.noegle)?.length ?? 0) > 1).slice(0, smal ? 6 : 10) : INGEN_STEDER), [slugs, vaabenvalg, efterVaegt, smal]);
   // Med navn på kortet: dér, hvor de valgte slægter mødes, og i en valgt landsdel de bedst belyste godser.
   const loeftede = useMemo<LoeftetSted[]>(() => {
-    const valgte = moeder.length ? moeder : overblik?.valgt ? efterVaegt.filter((s) => s.lag.includes('gods')).slice(0, smal ? 2 : 4) : INGEN_STEDER;
-    return valgte.map((s) => ({ noegle: s.noegle, navn: s.navn, lat: s.lat, lon: s.lon, vaaben: moeder.length ? vaaben.filter((v) => vaabenvalg!.stedSlaegter.get(s.noegle)!.includes(v.slug)) : [] }));
-  }, [moeder, overblik, efterVaegt, smal, vaaben, vaabenvalg]);
+    const tydelige = new Set(samling.steder); // ikke de dæmpede uden for perioden
+    const valgte = moeder.length ? moeder.filter((s) => tydelige.has(s)) : overblik?.valgt ? efterVaegt.filter((s) => s.lag.includes('gods') && tydelige.has(s)).slice(0, smal ? 2 : 4) : INGEN_STEDER;
+    return valgte.map((s) => ({ noegle: s.noegle, navn: s.navn, lat: s.lat, lon: s.lon, omtrentlig: s.omtrentlig === 'alle', vaaben: moeder.length ? vaaben.filter((v) => vaabenvalg!.stedSlaegter.get(s.noegle)!.includes(v.slug)) : [] }));
+  }, [moeder, overblik, efterVaegt, samling, smal, vaaben, vaabenvalg]);
 
   // Forbindelsen til et sted regnes fra kortets person, ellers fra læseren selv.
   const fra = person?.id ?? (meId && model?.byId[meId] ? meId : null);
