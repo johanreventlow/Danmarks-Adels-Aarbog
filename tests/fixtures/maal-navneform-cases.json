@@ -1,0 +1,25 @@
+{
+  "navne": [
+    {"navn": "Prøvelund", "form": "prøvelund"},
+    {"navn": "PRØVELUND", "form": "prøvelund"},
+    {"navn": "ÆRØ ÅSGÅRD", "form": "ærø åsgård"},
+    {"navn": "Ærø Åsgård", "form": "ærø åsgård"},
+    {"navn": "Kvisteby (Skyggeslette)", "form": "kvisteby skyggeslette"},
+    {"navn": "Kvisteby(Skyggeslette)", "form": "kvisteby skyggeslette"},
+    {"navn": "(Skyggeslette) Kvisteby", "form": "skyggeslette kvisteby"},
+    {"navn": "Prøve\u00adlund", "form": "prøvelund"},
+    {"navn": "  Store \t Prøvelund\u00a0 og\u2009Lilleborg\n", "form": "store prøvelund og lilleborg"},
+    {"navn": "A\u030asga\u030ard", "form": "åsgård"},
+    {"navn": "A\u00ad\u030asgård", "form": "åsgård"},
+    {"navn": "ÉCOLE Ügelse ÑÖ", "form": "école ügelse ñö"},
+    {"navn": "Prøve-Lund, 2. Regiment", "form": "prøve-lund, 2. regiment"},
+    {"navn": "Aasgaard", "form": "aasgaard"},
+    {"navn": "()", "form": ""},
+    {"navn": "", "form": ""}
+  ],
+  "noegler": [
+    {"art": "gods", "navn": "PRØVE\u00adLUND (Ny)", "noegle": "1cf084ce981b3247e62bb0dfdf0a5175e65ce765a4e1778ae215865c407882b6"},
+    {"art": "gods", "navn": "Prøvelund  Ny", "noegle": "1cf084ce981b3247e62bb0dfdf0a5175e65ce765a4e1778ae215865c407882b6"},
+    {"art": "organisation", "navn": "Prøvelund Ny", "noegle": "e63b98678aaf7d23b37b20842de7b0f4357ed40b0c230956416fadaa3e29cb15"}
+  ]
+}

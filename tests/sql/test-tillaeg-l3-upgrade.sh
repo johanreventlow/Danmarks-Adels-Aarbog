@@ -8,7 +8,7 @@
 # Tilbagerulning og kørescript hører til planens opgave 9 og prøves ikke her.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_k hele filkæden oven på blokken · <præfiks>_v hele db-verify · <præfiks>_t de tre prøver
-#   · <præfiks>_r test-tillaeg-l3 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   · <præfiks>_s trinnene (gruppen l3 i test-tillaeg-kerne.sql) · <præfiks>_r test-tillaeg-l3 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 PROD_SQL=5eff8f632f0c102935760d9909f552dc3b1d17f4     # SQL'en i prod efter redaktion-knapper (1/1-2027, #1032)
 
@@ -21,7 +21,7 @@ D=tests/sql/import-kontrol
 . "$D/lokal-forbindelse.sh"
 lokal_miljoe
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"
+dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"; dbs="${name}_s"
 blok=tillaeg-l3
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"
@@ -52,8 +52,8 @@ spec.loader.exec_module(s)
 blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 skaeve = [f.signatur for k, f in blok.items() if k not in skema or (skema[k].krop, skema[k].indstillinger, skema[k].definer) != (f.krop, f.indstillinger, f.definer)]
-if skaeve or len(blok) != 8:
-    sys.exit(f"{len(blok)} funktioner i blokken (ventet 8); afvigende: {skaeve}")
+if skaeve or len(blok) != 18:
+    sys.exit(f"{len(blok)} funktioner i blokken (ventet 18); afvigende: {skaeve}")
 PY
 [ "$(grep -c '^-- Herfra låses der\.$' "$tmp/deploy.sql")" = 1 ] || fail "mærket »Herfra låses der« skal stå præcis én gang i blokken"
 awk '/^-- Herfra låses der\.$/ {exit} {print}' "$tmp/deploy.sql" > "$tmp/uden-laas.sql"
@@ -129,9 +129,11 @@ katalog "$dbp" "$tmp/blok.kat"
 out=$(laase "$dbp" "$tmp/deploy.sql") && [ -z "$out" ] || { echo "$out" >&2; fail "anden kørsel af blokken låser en tabel"; }
 deploy "$dbp"; paritet "$tmp/blok.kat" "$dbp" "anden kørsel ændrer noget"
 kopi_v2 "$dbt" "$dbp"
-out=$(q "$dbt" -f tests/sql/test-tillaeg-l3.sql 2>&1) && grep -qx 'OK tillaeg-l3 (7)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "test-tillaeg-l3 er ikke grøn på den opgraderede base"; }
+out=$(q "$dbt" -f tests/sql/test-tillaeg-l3.sql 2>&1) && grep -qx 'OK tillaeg-l3 (8)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "test-tillaeg-l3 er ikke grøn på den opgraderede base"; }
 out=$(q "$dbt" -f tests/sql/test-tillaeg-l2.sql 2>&1) && grep -qx 'OK tillaeg-l2 (6)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "test-tillaeg-l2 er ikke grøn på den opgraderede base"; }
 out=$(q "$dbt" -f tests/sql/test-tillaeg-binding.sql 2>&1) && grep -qx 'OK tillaeg-binding (6)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "test-tillaeg-binding er ikke grøn på den opgraderede base"; }
+createdb -T "$dbp" "$dbs"
+out=$(q "$dbs" -v gruppe=l3 -f tests/sql/test-tillaeg-kerne.sql 2>&1) && grep -qx 'OK tillaeg-kerne: l3 (1)' <<<"$out" || { tail -8 <<<"$out" >&2; fail "trinnene er ikke grønne på den opgraderede base"; }
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"
@@ -146,7 +148,7 @@ for g in $grupper; do
   antal=$((antal + 1))
 done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
-echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-l3, test-tillaeg-l2, test-tillaeg-binding, hele db-verify og $antal klassiske testgrupper"
+echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-l3, trinnene, test-tillaeg-l2, test-tillaeg-binding, hele db-verify og $antal klassiske testgrupper"
 
-echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbr og ${name}_g_*"
+echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbs, $dbr og ${name}_g_*"
 echo "OK test-tillaeg-l3-upgrade"

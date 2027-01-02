@@ -1,7 +1,9 @@
 """Opslag af godser, organisationer og steder (7b L2/L3, opgave 4). Alle navne og steder er opdigtede."""
 from __future__ import annotations
 
+import json
 import random
+from pathlib import Path
 
 import pytest
 
@@ -479,3 +481,17 @@ def test_svaret_afhaenger_ikke_af_raekkefoelgen():
                           [sted(s["id"], *r.sample(s["former"], len(s["former"])))
                            for s in r.sample(steder, len(steder))])
         assert alle(blandet) == foer
+
+
+FORMER = json.loads((Path(__file__).resolve().parents[4] / "tests/fixtures/maal-navneform-cases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("c", FORMER["navne"], ids=lambda c: ascii(c["navn"]))
+def test_navneform_ens_med_sql(c):
+    """Samme fil læses af gruppen l3_navneform i tests/sql/test-tillaeg-l3.sql (private.tillaeg_maal_navneform)."""
+    assert o.maal_navneform(c["navn"]) == c["form"]
+
+
+@pytest.mark.parametrize("c", FORMER["noegler"], ids=lambda c: f"{c['art']}-{ascii(c['navn'])}")
+def test_maal_noegle_ens_med_sql(c):
+    assert o.maal_noegle(c["art"], c["navn"]) == c["noegle"]

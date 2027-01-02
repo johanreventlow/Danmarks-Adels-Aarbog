@@ -16528,8 +16528,8 @@ BEGIN
     ('public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)','b245d8bb7e902b97b7b8416cbf3b21d1','search_path=public','v','authenticated'),
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','v','authenticated'),
     ('public.red_relation_oprindelse(bigint[])','4c98a53f668668c582cf01e8a4769643','search_path=pg_catalog, public, private','s','authenticated'),
-    ('public.red_saet_estate(bigint,text,text,text,text)','9e12941c9682b41dfbf6ab8810629735','search_path=public','v','authenticated'),
-    ('public.red_sammenlaeg_estate(bigint,bigint)','524132220962ba79402ebe10f70f2009','search_path=public','v','authenticated'),
+    ('public.red_saet_estate(bigint,text,text,text,text)',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '9e12941c9682b41dfbf6ab8810629735' ELSE 'df8d0ff1a666d67c7d9dfbd4541f450f' END,'search_path=public','v','authenticated'),
+    ('public.red_sammenlaeg_estate(bigint,bigint)',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '524132220962ba79402ebe10f70f2009' ELSE '10c09ff14a1b5e7400bf63a4a2f5897b' END,'search_path=public','v','authenticated'),
     ('public.red_slet_relation(bigint)','163e5ea7aad625e822d485f1919737a2','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
   LOOP
@@ -18132,14 +18132,14 @@ BEGIN
     ('private.tillaeg_element_led(text)','d1e2f9cf43307d46d5a0ef3c708b373f','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_kontroller(uuid,uuid)','641e14c013a81770b66d29fbecc2f934','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kvittering_ok(jsonb,text[])','01b67bbb0361e9da57496911e5606e06','s',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_kvittering_ord()','8e71c84e28db96d9a468d2757b833146','s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_kvittering_ord()',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '8e71c84e28db96d9a468d2757b833146' ELSE 'e609b7e2835eea4f64fabaa53b5c683d' END,'s',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kraev_noegler(bigint,jsonb)','f23ed98b1eac7cb754e3bbb51cf23e81','s',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kraev_operationer(uuid,jsonb)','813a543e06a14951d07d29cd41ded68f','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_operationer()','71e64e99035b384d09a1988ea792b49f','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_grunde()','f75fdb9202722d0008c87bfbea492af6','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_forslag(bigint,uuid[],uuid)','3265acf95640cb02d4cab0d21b9e7a99','s',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '8b52376fdd16676095e20dc46147474d' ELSE 'b42834947c39c5c399d86faa92562503' END,'v',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '8b52376fdd16676095e20dc46147474d' ELSE CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN 'b42834947c39c5c399d86faa92562503' ELSE '7bfa4b829e495c1a4349dc3bdb71af9b' END END,'v',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_ok(uuid,bigint)','c1d14611aae27f65102127996be10a1b','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_kobling(private.creation_import,uuid,bigint)','a89d37d035f769211d7ce56555d556ec','s',false,'search_path=pg_catalog, public, private',''),
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)','e1712711ce441263420c22db512c536b','s',false,'search_path=pg_catalog, private',''),
@@ -18155,7 +18155,7 @@ BEGIN
     ('private.family_event_binding_ok(uuid)','f12bb49704849940f0ef7a29e930511b','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '50ab0eda2f55025d8dbe2c2cca1afa07' ELSE '52f19f776f846611c363adc944f0480e' END,'s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_trin()',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '4b802c33f0bb4fc8e2ce27b64c2cfc7f' ELSE 'ed84dc753649eb27a36dcd6a3b67da37' END,'s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_trin()',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '4b802c33f0bb4fc8e2ce27b64c2cfc7f' ELSE CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN 'ed84dc753649eb27a36dcd6a3b67da37' ELSE 'bb1f4954f3edfebee07fee3c9df983b8' END END,'s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','31120acbb661252df762c67e48cc78b7','v',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_element_noegler(text,jsonb)','183d2dae98ee133bc0d1866be09b707c','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'b0634ec962613e7a00b4e7e0acae73a2' ELSE '01e69ae3a16840ca91684dfe54e0652c' END,'s',true,'search_path=pg_catalog, public, private',''),
@@ -18303,10 +18303,10 @@ BEGIN
     ('private.tillaeg_nye_ok(jsonb)','0e319d5d0578fe450f5c3c08081ee1d3','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_ny(uuid,text)','eacbce706b9e81f0e62d27fbaa4b6c87','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_oploes(uuid,jsonb)','3020671b02ae1e9bb64d7a117d550848','s',false,'search_path=pg_catalog, private'),
-    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','b42834947c39c5c399d86faa92562503','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN 'b42834947c39c5c399d86faa92562503' ELSE '7bfa4b829e495c1a4349dc3bdb71af9b' END,'v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_daekning(uuid)','52f19f776f846611c363adc944f0480e','s',true,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)','573073aff129fa794b811cbe51e4dcdf','v',false,'search_path=pg_catalog, private'),
-    ('private.tillaeg_trin()','ed84dc753649eb27a36dcd6a3b67da37','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_trin()',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN 'ed84dc753649eb27a36dcd6a3b67da37' ELSE 'bb1f4954f3edfebee07fee3c9df983b8' END,'s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_ny_kort(private.creation_import,text,jsonb)','4198f0dfbab581e222306defb9f9da99','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_er_dublet(bigint)','f5f6ac3fe4ae6ea073579b3c88a518c2','s',false,'search_path=pg_catalog'),
     ('private.tillaeg_familie(uuid,text)','2fcc0d3252998bcac1fa8f568dff1522','s',false,'search_path=pg_catalog, private'),
@@ -18608,7 +18608,17 @@ BEGIN
     ('private.validate_interpretation_promotion_rule_predicate()','43c1c3c1b9ced45ea91cc90cab95576f','v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','0fcf680d4f1ca422b9d9ed3674abeff9','v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','2f26dd95659e8ac0c5b9e3c8896f14c3','v',true,'search_path=pg_catalog, public, private'),
-    ('private.preview_interpretation_promotions(jsonb,boolean)','7faba9f951dd9e950e45082c6aeb5363','v',true,'search_path=pg_catalog, public, private, extensions')
+    ('private.preview_interpretation_promotions(jsonb,boolean)','7faba9f951dd9e950e45082c6aeb5363','v',true,'search_path=pg_catalog, public, private, extensions'),
+    ('private.tillaeg_maal_navneform(text)','78cb54af4257b5300bba330822cbf53e','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_maal_noegle(text,text)','db10f9c08e2b2101d4c80c834f42614d','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_nye_maal(uuid)','99b2d23e7b1a96c1c42181dca0835fa1','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)','0d3fc98b180d39b81bb05f61d94f0086','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_trin()','bb1f4954f3edfebee07fee3c9df983b8','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','7bfa4b829e495c1a4349dc3bdb71af9b','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_kvittering_ord()','e609b7e2835eea4f64fabaa53b5c683d','s',false,'search_path=pg_catalog, private'),
+    ('public.red_saet_estate(bigint,text,text,text,text)','df8d0ff1a666d67c7d9dfbd4541f450f','v',true,'search_path=public'),
+    ('public.red_flyt_estate_relation(bigint,bigint)','4113f19a4d472c5be30bf25c2941dbb5','v',true,'search_path=public'),
+    ('public.red_sammenlaeg_estate(bigint,bigint)','10c09ff14a1b5e7400bf63a4a2f5897b','v',true,'search_path=public')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -18621,10 +18631,16 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — andre end ejeren kan kalde %', v_r.sig;
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner
+                  AND NOT (v_r.sig LIKE 'public.red\_%' AND a.grantee='authenticated'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — andre end ejeren (og redaktøren for de tre godsfunktioner) kan kalde %', v_r.sig;
     END IF;
   END LOOP;
+  IF NOT has_function_privilege('authenticated','public.red_saet_estate(bigint,text,text,text,text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_flyt_estate_relation(bigint,bigint)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_sammenlaeg_estate(bigint,bigint)','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — redaktøren kan ikke kalde en af de tre godsfunktioner';
+  END IF;
   SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
    WHERE c.conrelid='private.interpretation_promotion_rule'::regclass AND c.conname='interpretation_promotion_rule_mode_check' AND c.convalidated;
   IF v_check IS NULL

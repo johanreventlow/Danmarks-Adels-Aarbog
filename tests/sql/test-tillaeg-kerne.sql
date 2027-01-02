@@ -4,7 +4,8 @@
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
 -- nye_godkendelse (blokken tillaeg-nye-personer, opgave 1), nye_navneled og nye_dublet (samme blok, opgave 2), nye_person (samme blok, opgave 3), nye_familie og nye_barn (samme blok, opgave 4 og 5), nye_udgivelse (samme blok, opgave 6), nye_fortryd (samme blok, opgave 7), nye_slet (samme blok, opgave 9), fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver)
 -- og l2 (skriveren til øvrige oplysninger, import-kontrol/tillaeg-l2-skriver.sql) og nye_l2 (de øvrige oplysninger på en ny person og »Slet helt« af hende,
--- import-kontrol/tillaeg-l2-nye.sql); de to sidste køres af test-tillaeg-l2.sh.
+-- import-kontrol/tillaeg-l2-nye.sql); de to sidste køres af test-tillaeg-l2.sh. l3 (godser og embeder, import-kontrol/tillaeg-l3-skriver.sql) køres
+-- af test-tillaeg-l3.sh.
 -- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
 -- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
@@ -18,11 +19,11 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','binding','program','l2','nye_l2') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe' IN ('frist_lukkes','frist_terminal') AS g_frist, :'gruppe'='frist_terminal' AS g_terminal, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal') AS g_fortryd_faelles, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program, :'gruppe'='l2' AS g_l2, :'gruppe'='nye_l2' AS g_nye_l2, :'gruppe' IN ('nye_slet','nye_l2') AS g_egne_poster,
-  :'gruppe' IN ('faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','nye_udgivelse','nye_fortryd','nye_slet','l2','nye_l2') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','binding','program','l2','nye_l2','l3') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe' IN ('frist_lukkes','frist_terminal') AS g_frist, :'gruppe'='frist_terminal' AS g_terminal, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal') AS g_fortryd_faelles, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program, :'gruppe'='l2' AS g_l2, :'gruppe'='l3' AS g_l3, :'gruppe'='nye_l2' AS g_nye_l2, :'gruppe' IN ('nye_slet','nye_l2') AS g_egne_poster,
+  :'gruppe' IN ('faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','nye_udgivelse','nye_fortryd','nye_slet','l2','nye_l2','l3') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2','l3') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2','l3') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -2981,7 +2982,7 @@ BEGIN
 END $$;
 
 -- ---------- trinnet og dets plads ----------
-SELECT pg_temp.ts_tjek('rækkefølgen af trin',(SELECT array_agg(trin ORDER BY nr) FROM private.tillaeg_trin())=ARRAY['godkendelse','ny_person','person','accept','ny_familie','nyt_barn','faktum','vielse']) \g /dev/null
+SELECT pg_temp.ts_tjek('rækkefølgen af trin',(SELECT array_agg(trin ORDER BY nr) FROM private.tillaeg_trin())=ARRAY['godkendelse','ny_person','person','accept','ny_familie','nyt_barn','faktum','vielse','nyt_maal']) \g /dev/null
 
 -- ---------- foedt_levende_privat, doed_i_listen_er_levende, gammel_levende, genafspilning og kvittering_uden_navn ----------
 BEGIN;
@@ -9726,4 +9727,9 @@ ROLLBACK;
 -- ===== l2 (skriveren til øvrige oplysninger) =====
 \if :g_l2
 \ir import-kontrol/tillaeg-l2-skriver.sql
+\endif
+
+-- ===== l3 (skriveren til godser og embeder) =====
+\if :g_l3
+\ir import-kontrol/tillaeg-l3-skriver.sql
 \endif

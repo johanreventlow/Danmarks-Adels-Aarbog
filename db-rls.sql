@@ -2337,3 +2337,13 @@ BEGIN
       FROM PUBLIC, anon, authenticated, service_role;
   END IF;
 END $rls_tillaeg_faktum$;
+
+-- #883, blokken tillaeg-l3: nye godser og organisationer og deres forhold nås kun gennem den autoriserede tillægsskriver.
+DO $rls_tillaeg_l3$
+BEGIN
+  IF to_regprocedure('private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_maal_navneform(text),private.tillaeg_maal_noegle(text,text),private.tillaeg_nye_maal(uuid),
+      private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_l3$;

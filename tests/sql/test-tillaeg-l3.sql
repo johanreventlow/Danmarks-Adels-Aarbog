@@ -1,7 +1,7 @@
 -- Regeltypen structural_relation og dens binding (#883, docs/superpowers/plans/2027-01-01-7b-l3-skriver.md, opgave 1, blokken tillaeg-l3). Kør fra
 -- repo-roden:  psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillaeg-l3.sql
 -- Et udsagn om et gods eller et embede bindes til påstanden på et forhold. Bindingens evidence siger, hvor ordene står, og rummer dem aldrig.
--- Syv grupper; hver skriver »OK <gruppe>«, og filen slutter med »OK tillaeg-l3 (7)«:
+-- Otte grupper; hver skriver »OK <gruppe>«, og filen slutter med »OK tillaeg-l3 (8)«:
 --   l3_regler     de syv regler, CHECK'en, de to kontroller af prædikatet og viewet, som er uændret
 --   l3_tekst      teksten, der klippes i
 --   l3_binding    rigtige ord binder; hvert brud på forslag, påstand eller forhold binder ikke
@@ -9,6 +9,8 @@
 --   l3_grupper    fakta og forhold kan ikke bindes med hinandens regler, heller ikke når de har samme id
 --   l3_validator  validatoren prøver form, person og målart, og kun det
 --   l3_redaktoer  redaktørens batchvej afviser formen
+--   l3_navneform  et nyt måls navneform og nøgle er de samme som i faktatillaeg_opslag.py (tests/fixtures/maal-navneform-cases.json)
+-- Trinnene nyt_maal og forhold skriver gennem en udgivelse og prøves i gruppen l3 i tests/sql/test-tillaeg-kerne.sql.
 -- Alle navne og steder er opdigtede. Én transaktion, der rulles tilbage.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -449,6 +451,28 @@ BEGIN
   INSERT INTO tl3_ok VALUES ('l3_redaktoer');
 END $redaktoer$;
 \echo 'OK l3_redaktoer'
+
+-- ===== l3_navneform =====
+\set former `cat tests/fixtures/maal-navneform-cases.json`
+SELECT set_config('tl3.former',:'former',true) IS NOT NULL AS tl3_sat \gset
+DO $navneform$
+DECLARE f jsonb:=current_setting('tl3.former')::jsonb; x jsonb; v text; n integer:=0;
+BEGIN
+  FOR x IN SELECT jsonb_array_elements(f->'navne') LOOP
+    v:=private.tillaeg_maal_navneform(x->>'navn'); n:=n+1;
+    PERFORM pg_temp.tl3_tjek('navneform nr. '||n,v IS NOT DISTINCT FROM x->>'form',format('%s gav »%s«, forventede »%s«',x->'navn',v,x->>'form'));
+  END LOOP;
+  PERFORM pg_temp.tl3_tjek('eksempelfilen er læst',n>=16);
+  FOR x IN SELECT jsonb_array_elements(f->'noegler') LOOP
+    PERFORM pg_temp.tl3_tjek('nøglen på et nyt mål',private.tillaeg_maal_noegle(x->>'art',x->>'navn')=x->>'noegle',x::text);
+  END LOOP;
+  -- Hvert blanktegn i listen og parenteserne.
+  PERFORM pg_temp.tl3_tjek('navneform: alle blanktegn',private.tillaeg_maal_navneform('a'||chr(c)||'b')='a b',c::text)
+    FROM unnest(ARRAY[9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,40,41]) c;
+  PERFORM pg_temp.tl3_tjek('navneform: NULL',private.tillaeg_maal_navneform(NULL) IS NULL);
+  INSERT INTO tl3_ok VALUES ('l3_navneform');
+END $navneform$;
+\echo 'OK l3_navneform'
 
 SELECT 'OK tillaeg-l3 ('||count(*)||')' AS tl3_svar_linje FROM tl3_ok \gset
 \echo :tl3_svar_linje

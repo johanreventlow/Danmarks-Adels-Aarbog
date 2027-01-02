@@ -334,6 +334,7 @@
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
+2	private.tillaeg_trin_nyt_maal	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity.canonical_person_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity_event.canonical_person_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
