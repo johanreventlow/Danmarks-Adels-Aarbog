@@ -17,7 +17,7 @@ man zoomer ind. Ingen databaseændring.
 
 En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten alene, og resten hentes i baggrunden, også for redaktøren. Når resten kommer, flytter intet sig; højst kommer et antal søskende eller
 børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« over træet, og det sker, når resten er der.
-Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Hastigheden i prod er ikke målt endnu (#622). Ingen databaseændring.
+Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Målt i prod som gæst, gammel og ny skiftevis, 12 åbninger af hver: Ahlefeldts træ vises typisk efter 1,8 s mod 2,9 før, Reventlows efter 1,8 s mod 2,9. Det gamle træ kom slet ikke frem i 4 af 24 åbninger, det nye i alle 24. Hele registret er hentet 1,2-1,4 s senere end før (#622). Ingen databaseændring.
 
 ## 2027-01-02 — »Forældre ukendt« står under »Familie« i Redaktionen (#552, R40-03)
 
