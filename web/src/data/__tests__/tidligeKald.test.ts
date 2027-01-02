@@ -90,6 +90,18 @@ describe('slægtens side og kort: kun slægtens udsnit (#622 punkt 1b)', () => {
       await hentUdsnit({ slaegtId: id }); // næste gang spørger appen selv
       expect(udsnit()).toHaveLength(2);
     });
+  test.each([['/slaegt/reventlow/stamtrae', '', '1'], ['/slaegt/ask/stamtrae', '?fokus=7', '2']])('%s%s: udsnittet og de små tabeller, men hverken indledning, besiddelser eller hele registret', async (sti, soeg, id) => {
+    t.spoergIndledning(sti, soeg);
+    t.spoergTidligt(sti, soeg);
+    const { hentSlaegtRaekker } = await import('../slaegtRaekker');
+    await hentSlaegtRaekker();
+    const { hentUdsnit } = await import('../udsnit');
+    expect(await hentUdsnit({ slaegtId: id })).toHaveProperty('udsnit');
+    const alle = kald();
+    expect(new Set(alle).size).toBe(alle.length);
+    expect(udsnit()).toEqual([`rpc/public_slaegt_udsnit?p_slaegt_id=${id}`]);
+    expect(alle.filter((u) => /public_slaegt_(personer|familier)|coordinates|^estate|besiddelse|^narrative|feed_pin/.test(u))).toEqual([]);
+  });
   test('appen er hurtigst: den venter på startfilens udsnit og spørger ikke selv', async () => {
     let slip!: (r: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise((r) => { slip = r; }));
@@ -142,12 +154,12 @@ test.each(['/slaegt/ask/stamtrae', '/slaegt/ask/besiddelser'])('%s, en slægt ko
 });
 
 describe('hvornår der spørges', () => {
-  test.each(['/', '/person/1', '/slaegt/reventlow/stamtrae', '/redaktion'])('%s: ingen indledning', (sti) => {
+  test.each(['/', '/person/1', '/redaktion'])('%s: ingen indledning', (sti) => {
     t.spoergIndledning(sti, '');
     expect(kald()).toEqual([]);
   });
 
-  test.each(['/slaegtskab', '/soeg?q=x', '/slaegt/reventlow/stamtrae', '/slaegt/reventlow/besiddelser', '/besiddelse/1'])('%s: slægten, men ikke bladenes pins', (adresse) => {
+  test.each(['/slaegtskab', '/soeg?q=x', '/stamtrae?fokus=7', '/slaegt/reventlow/besiddelser', '/besiddelse/1'])('%s: slægten, men ikke bladenes pins', (adresse) => {
     const [sti, soeg = ''] = adresse.split('?');
     t.spoergTidligt(sti, soeg && `?${soeg}`);
     expect(kald()).toContain('rpc/public_slaegt_personer');

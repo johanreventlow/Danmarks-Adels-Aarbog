@@ -409,7 +409,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
       </div>
 
       {resten.henter && (
-        <div className="st-besked" role="status">
+        <div className="st-besked st-henter" role="status">
           <div>{resten.fejlede ? <><b>Resten af stamtræet kunne ikke hentes</b>Træet her kan stadig bruges.</> : 'Henter resten af stamtræet …'}</div>
           {resten.fejlede && <button type="button" className="st-knap" onClick={resten.proevIgen}>Prøv igen</button>}
           {resten.venter && <button type="button" className="st-knap" onClick={() => resten.vent(null)}>Fortryd</button>}
