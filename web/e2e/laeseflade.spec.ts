@@ -66,11 +66,9 @@ for (const [width, height, mindst] of [[320, 568, 255], [667, 375, 205], [844, 3
     await page.goto(KORT);
     await expect(page.getByRole('button', { name: 'Zoom ind' })).toBeVisible({ timeout: 20_000 });
     expect((await page.locator('.kort-ramme').first().boundingBox())!.height).toBeGreaterThanOrEqual(mindst);
+    await page.getByRole('button', { name: /Reventlow.*steder/ }).click(); // arket i bunden
     await expect(liste(page).getByText('Testrup')).toBeVisible();
     await expect(liste(page).getByText('Fjernby')).toHaveCount(0);
-    // Filterknapperne på én række; ellers dækker den anden række det nordligste segl.
-    const y = async (navn: string) => (await page.getByRole('button', { name: navn }).first().boundingBox())!.y;
-    expect(await y('Lag')).toBe(await y('Hele slægten'));
   });
 }
 

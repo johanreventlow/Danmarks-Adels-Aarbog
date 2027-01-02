@@ -220,8 +220,8 @@ test('læsersiden uden vagt: tilbage og frem mellem poster er uændret, også hu
   await page.getByRole('link', { name: 'Person 2 af Testslægten' }).first().click();
   await expect(page).toHaveURL(/\/person\/2$/);
   await expect(overskrift(2)).toBeVisible();
-  await page.getByRole('link', { name: 'Personer', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/soeg$/);
+  await page.getByRole('link', { name: 'Slægter', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/slaegter$/);
   // Én tilbage, én tilbage, én frem — hver gang straks, uden spørgsmål.
   await page.goBack();
   await expect(page).toHaveURL(/\/person\/2$/);
@@ -232,14 +232,14 @@ test('læsersiden uden vagt: tilbage og frem mellem poster er uændret, også hu
   await page.goForward();
   await expect(page).toHaveURL(/\/person\/2$/);
   await expect(overskrift(2)).toBeVisible();
-  // Hurtig dobbelt-tilbage fra søgningen lander på første post, og frem to gange tilbage til søgningen.
+  // Hurtig dobbelt-tilbage fra slægtsregistret lander på første post, og frem to gange tilbage til slægtsregistret.
   await page.goForward();
-  await expect(page).toHaveURL(/\/soeg$/);
+  await expect(page).toHaveURL(/\/slaegter$/);
   await page.evaluate(() => { history.back(); history.back(); });
   await expect(page).toHaveURL(/\/person\/1$/);
   await expect(overskrift(1)).toBeVisible();
   await page.evaluate(() => { history.forward(); history.forward(); });
-  await expect(page).toHaveURL(/\/soeg$/);
+  await expect(page).toHaveURL(/\/slaegter$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(skrivekald).toEqual([]);
 });

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import './kortSide.css';
 
-export const KORT_SMAL = '(max-width: 820px)'; // samme grænse som i kortSide.css
+export const KORT_SMAL = '(max-width: 820px), (max-height: 500px)'; // samme grænse som i kortSide.css
 /** Hvad perioden (eller arket på telefon) dækker af kortets bund, i pixels. */
 export const kortBund = (smal: boolean, harPeriode: boolean): number => (smal ? 74 : harPeriode ? 116 : 0);
 

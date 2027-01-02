@@ -136,4 +136,5 @@ a.st-kort:hover { background: #fff; }
   .st-soeg.aaben { padding: 14px 12px 30px; } .st-soeg.aaben .st-felt { width: 100%; }
   .st-person { max-height: 34%; overflow-y: auto; gap: 8px; }
   .st-gen { display: none; } .st-knap { padding: 0 12px; } .st-grene button { padding: 0 10px; } }
+@media (max-height: 500px) { .st-side { min-height: 0; } .st-gen { display: none; } .st-zoom { grid-auto-flow: column; } .st-person { max-height: 34%; box-sizing: border-box; overflow-y: auto; } }
 @media (prefers-reduced-motion: reduce) { .st-lag.glid, .st-gen.glid > div { transition: none; } }

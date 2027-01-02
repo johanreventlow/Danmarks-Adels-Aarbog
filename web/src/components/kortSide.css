@@ -59,7 +59,7 @@
 .ks-tid .aar input { box-sizing: border-box; width: 62px; height: 30px; border: 1px solid #837a69; border-radius: 8px; background: var(--grund); color: var(--ink); font: 400 14px/1 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; text-align: center; }
 .ks-akse { display: flex; justify-content: space-between; margin: 0 9px; font-size: 13px; line-height: 1; }
 
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-height: 500px) {
   .ks { grid-template-columns: minmax(0, 1fr); }
   .ks-panel { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; height: 74px; overflow: hidden; padding: 12px 18px 20px; border: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 26px rgba(34, 31, 26, .2); }
   .ks-panel.aaben { height: auto; max-height: 62%; overflow-y: auto; }
@@ -78,4 +78,11 @@
   .ks-tid > div:first-child { display: flex; gap: 12px; align-items: center; }
   .ks-tid .aar { margin: 0; }
   .ks-zoom { right: 12px; }
+}
+/* Telefon på tværs: kortet tager selv imod berøring, så alt skal være på skærmen uden at rulle siden. */
+@media (max-height: 500px) {
+  .ks { min-height: 0; }
+  .ks-piller::after { display: none; }
+  .ks-pille.hvem { flex: 0 1 auto; }
+  .ks-zoom { grid-auto-flow: column; bottom: calc(var(--ks-bund, 0px) + 8px); }
 }
