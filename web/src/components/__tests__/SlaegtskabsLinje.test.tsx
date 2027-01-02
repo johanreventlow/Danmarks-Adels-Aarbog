@@ -8,6 +8,7 @@ import { personPath, slaegtskabPath } from '../../data/nav';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const { SlaegtskabsLinje } = await import('../SlaegtskabsLinje');
+const { MigRolleContext } = await import('../../data/migRolle');
 
 const vis = (kontekst: SlaegtskabsKontekst, onVisPerson = vi.fn()) =>
   render(<SlaegtskabsLinje kontekst={kontekst} meId="mig" focusId="fokus" onVisPerson={onVisPerson} />);
@@ -42,6 +43,19 @@ describe('SlaegtskabsLinje', () => {
     r2.unmount();
     vis({ art: 'ingen' });
     expect(linje().textContent).toMatch(/^Ingen fælles ane med dig er registreret$/);
+  });
+
+  it.each<[SlaegtskabsKontekst, RegExp]>([
+    [{ art: 'dig' }, /^Det er din forfar$/],
+    [{ art: 'min-aegtefaelle' }, /^Din forfars ægtefælle$/],
+    [{ art: 'ingen' }, /^Ingen fælles ane med din forfar er registreret$/],
+    [blod(), /^Din forfars fætter · /],
+    [blod({ ord: 'dit barnebarn', sikkerhed: 'sandsynligvis' }), /^Sandsynligvis din forfars barnebarn · /],
+    [blod({ ord: 'søster til din tipoldefar' }), /^Søster til din forfars tipoldefar · /],
+    [gift(), /^Gift med Christian Reventlow, din forfars onkel · /],
+  ])('er den valgte en forfar, regnes alt fra forfaren: %o', (kontekst, tekst) => {
+    render(<MigRolleContext.Provider value="forfar"><SlaegtskabsLinje kontekst={kontekst} meId="mig" focusId="fokus" onVisPerson={vi.fn()} /></MigRolleContext.Provider>);
+    expect(linje().textContent).toMatch(tekst);
   });
 
   it('blodslægtning: ordet med stort begyndelsesbogstav og »Se vejen« til »Er vi i familie?«', () => {

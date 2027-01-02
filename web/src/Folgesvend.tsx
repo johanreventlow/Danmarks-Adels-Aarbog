@@ -9,7 +9,8 @@ import { navigate, useLocation } from './router';
 import { useGlemRetVedLogud } from './components/ret/useRetTil';
 import { Link } from './Link';
 import { loadModel } from './data/model';
-import { gemMigId, laesMigId } from './data/migLager';
+import { gemMig, laesMigId, laesMigRolle } from './data/migLager';
+import { MigRolleContext, type MigRolle } from './data/migRolle';
 import { gemBesoegte, laesBesoegte } from './data/egneSlaegter';
 import { gemSenestSet, gemTraeFokus, laesSenestSet, laesTraeFokus } from './data/traeFokusLager';
 import { noterSenestSet, slaegtensStamfader, vaelgStartFokus } from '@daa/core';
@@ -130,6 +131,7 @@ export default function Folgesvend() {
   // "Mig" i slægten (PoC: localStorage; flyttes til profiles.reventlow_person_id ved login).
   const smal = useSmalSkaerm();
   const [meId, setMeId] = useState<string | null>(laesMigId);
+  const [migRolle, setMigRolle] = useState<MigRolle>(laesMigRolle);
   // Konto-bogmærker (spec 2026-07-06): login-eksklusiv session. "Mig" (ovenfor) forbliver
   // lokal/udskudt migration — denne session bruges KUN til bogmærker her.
   const [session, setSession] = useState<RedSession | null>(null);
@@ -1084,11 +1086,14 @@ export default function Folgesvend() {
   useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
   // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
-  const saetMig = (id: string | null) => {
+  const saetMig = (id: string | null, rolle: MigRolle = 'mig') => {
     const next = id ? canon(id) : null;
     setMeId(next);
-    gemMigId(next);
+    setMigRolle(rolle);
+    gemMig(next, rolle);
   };
+
+  const pladsTekst = migRolle === 'forfar' ? 'Din forfar i Aarbogen' : 'Din plads i slægten';
 
   // Bogmærke-række → personsiden.
   const pickBookmark = (id: string) => visPerson(id);
@@ -1194,6 +1199,7 @@ export default function Folgesvend() {
   };
 
   return (
+    <MigRolleContext.Provider value={migRolle}>
     <SlaegterProvider value={slaegtsliste}>
     {/* data-flade afgrænser læserfladens CSS (base.css) fra redaktionen, som bruger samme stilark. Højden står dér
         (100vh som reserve, så 100dvh): på iPhone er 100vh højere end det synlige vindue. */}
@@ -1207,7 +1213,7 @@ export default function Folgesvend() {
         loggetInd={!!session} onLogin={() => setLoginOpen(true)} onLogout={() => { void doLogout(); }}
         visRedaktion={session?.role === 'redaktion'} sti={loc.path + loc.search}
         ekstra={mig && meCanon ? (
-          <Link href={personPath(meCanon)} onNavigate={() => visPerson(meCanon)} title="Din plads i slægten" aria-label="Din plads i slægten" style={{ width: smal ? 44 : 38, height: smal ? 44 : 38, borderRadius: '50%', background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux, flex: 'none', textDecoration: 'none' }}>{initials(mig.navn)}</Link>
+          <Link href={personPath(meCanon)} onNavigate={() => visPerson(meCanon)} title={pladsTekst} aria-label={pladsTekst} style={{ width: smal ? 44 : 38, height: smal ? 44 : 38, borderRadius: '50%', background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux, flex: 'none', textDecoration: 'none' }}>{initials(mig.navn)}</Link>
         ) : null}
       />
 
@@ -1325,6 +1331,7 @@ export default function Folgesvend() {
       {loginOpen && <LoginDialog login={login} setLogin={setLogin} onClose={() => setLoginOpen(false)} onSubmit={() => { void doLogin(); }} />}
     </div>
     </SlaegterProvider>
+    </MigRolleContext.Provider>
   );
 }
 

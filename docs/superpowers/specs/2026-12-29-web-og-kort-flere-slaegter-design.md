@@ -1,6 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Kortets valg står i adressen på web. Tilbage: »Det er min forfar« på web og #792.
+**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Kortets valg står i adressen på web. »Det er min forfar« er på web. Tilbage: #792.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
 
@@ -110,7 +110,7 @@ blandt resultaterne.
 
 - Ny side for stamtræet på tværs (adressen følger menuens ord; mobilen bruger `/dit-stamtrae`). Startpunkt: personen i adressen → sidste person i dette træ → »Det er mig«/»Det er min forfar« → spørgsmålet
   »Hvem vil du begynde med?«. Aldrig en stamfader, siden selv har valgt.
-- »Det er min forfar« findes på mobilen og skal med på web.
+- »Det er min forfar« vælges på Min side på web og i Dit stamtræ i appen.
 - Slægtens stamtræ husker sit eget sted, starter hos slægtens stamfader og stopper ved indgiftede (#792). Betingelsen for #792, slægt
   nummer to i prod, er opfyldt.
 - Mobilens startkæde falder i dag tilbage til `STANDARD_SLAEGT`s stamfader (`useStore.ts`, `startTraeer` og `clearLinje`). Det fjernes.

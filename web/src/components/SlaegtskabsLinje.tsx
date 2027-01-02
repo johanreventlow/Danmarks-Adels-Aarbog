@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
+import { useErForfar } from '../data/migRolle';
 import { personPath, slaegtskabPath } from '../data/nav';
 import type { Forbindelse, SlaegtskabsKontekst } from '../data/slaegtskab';
 
@@ -27,22 +28,25 @@ export function SlaegtskabsLinje({ kontekst, meId, focusId, onVisPerson, venter 
   kontekst: SlaegtskabsKontekst; meId: string | null; focusId: string; onVisPerson: (id: string) => void;
   venter?: boolean; // hele slægtens model er på vej: hold linjens plads, så navnet ikke flytter sig, når svaret kommer
 }) {
+  const erForfar = useErForfar();
   if (venter && meId) return <p data-testid="slaegtskab-plads" aria-hidden="true" style={stil}>{'\u00a0'}</p>;
+  // Slægtskabet regnes fra den valgte person: er det en forfar, er »din onkel« forfarens onkel.
+  const egen = (f: Forbindelse): Forbindelse => (erForfar ? { ...f, ord: f.ord.replace(/\b(din|dit|dine) /, 'din forfars ') } : f);
   const k = kontekst;
   if (k.art === 'skjult' || !meId) return null;
   if (k.art === 'ingen') {
-    return <p data-testid="slaegtskab-kontekst" style={{ ...stil, fontStyle: 'normal', color: T.inkMuted }}>Ingen fælles ane med dig er registreret</p>;
+    return <p data-testid="slaegtskab-kontekst" style={{ ...stil, fontStyle: 'normal', color: T.inkMuted }}>Ingen fælles ane med {erForfar ? 'din forfar' : 'dig'} er registreret</p>;
   }
-  if (k.art === 'dig') return <p data-testid="slaegtskab-kontekst" style={stil}>Det er dig</p>;
-  if (k.art === 'min-aegtefaelle') return <p data-testid="slaegtskab-kontekst" style={stil}>Din ægtefælle</p>;
+  if (k.art === 'dig') return <p data-testid="slaegtskab-kontekst" style={stil}>{erForfar ? 'Det er din forfar' : 'Det er dig'}</p>;
+  if (k.art === 'min-aegtefaelle') return <p data-testid="slaegtskab-kontekst" style={stil}>{erForfar ? 'Din forfars ægtefælle' : 'Din ægtefælle'}</p>;
   const bekraeftet = k.bekraeftetAndenVej ? ' · bekræftet ad en anden linje' : '';
   if (k.art === 'blod') {
-    return <p data-testid="slaegtskab-kontekst" style={stil}>{ordMedSikkerhed(k, true)}{bekraeftet}{vejLink(k, meId, focusId)}</p>;
+    return <p data-testid="slaegtskab-kontekst" style={stil}>{ordMedSikkerhed(egen(k), true)}{bekraeftet}{vejLink(k, meId, focusId)}</p>;
   }
   return (
     <p data-testid="slaegtskab-kontekst" style={stil}>
       Gift med <Link href={personPath(k.aegtefaelleId)} onNavigate={() => onVisPerson(k.aegtefaelleId)} style={linkStil}>{k.aegtefaelleNavn}</Link>
-      {', '}{ordMedSikkerhed(k, false)}{bekraeftet}{vejLink(k, meId, k.aegtefaelleId)}
+      {', '}{ordMedSikkerhed(egen(k), false)}{bekraeftet}{vejLink(k, meId, k.aegtefaelleId)}
     </p>
   );
 }

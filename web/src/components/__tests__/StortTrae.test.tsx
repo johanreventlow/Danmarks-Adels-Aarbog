@@ -9,6 +9,7 @@ import type { Ventende } from '../../data/traeResten';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const { StortTrae } = await import('../StortTrae');
+const { MigRolleContext } = await import('../../data/migRolle');
 
 const P = (id: string, name: string, koen: 'mand' | 'kvinde', born: number): AppPerson => ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false, koen });
 const barn = (child: string, far: string, mor: string, union: string) => [{ child, parent: far, union }, { child, parent: mor, union }];
@@ -101,6 +102,16 @@ describe('StortTrae', () => {
     fireEvent.click(knap('Luk'));
     expect(screen.queryByRole('status')).toBeNull();
     expect(midten()).toContain('Ib');
+  });
+
+  it('er den valgte en forfar, siger træet »Din forfar« og aldrig »dig« eller »din far«', () => {
+    render(<MigRolleContext.Provider value="forfar"><Side /></MigRolleContext.Provider>);
+    expect(within(traeet()).getByText('Din forfar')).toBeTruthy();
+    expect(screen.queryByText('Dig')).toBeNull();
+    fireEvent.click(kort('Otto')[0]);
+    fireEvent.click(knap('I familie?'));
+    expect(screen.getByText('Otto var Ibs far.')).toBeTruthy();
+    expect(knap('Til din forfar')).toBeTruthy();
   });
 
   it('»I familie?« uden forbindelse siger det og viser intet slægtskab', () => {

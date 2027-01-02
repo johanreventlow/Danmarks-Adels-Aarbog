@@ -8,6 +8,7 @@ vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 const { MinSide } = await import('../MinSide');
+const { MigRolleContext } = await import('../../data/migRolle');
 
 const P = (id: string, name: string, years = '', koen: AppPerson['koen'] = null): AppPerson =>
   ({ id, name, born: null, died: null, years, title: '', bio: '', privat: false, koen });
@@ -28,7 +29,7 @@ describe('MinSide', () => {
   it('uden markering: overskrift, »Ingen valgt« og ingen fjern-knap', () => {
     render(<MinSide model={model} meId={null} onSaetMig={vi.fn()} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Min side' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Det er mig' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Din plads i Aarbogen' })).toBeTruthy();
     expect(screen.getByTestId('min-side-valgt').textContent).toBe('Ingen valgt');
     expect(screen.queryByRole('button', { name: 'Fjern markeringen' })).toBeNull();
   });
@@ -44,7 +45,25 @@ describe('MinSide', () => {
     render(<MinSide model={model} meId={null} onSaetMig={onSaetMig} />);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'birgitte' } });
     fireEvent.click(screen.getByRole('option', { name: /Birgitte Eksempel/ }));
-    expect(onSaetMig).toHaveBeenCalledWith('2');
+    expect(onSaetMig).toHaveBeenCalledWith('2', 'mig');
+  });
+
+  it('»Det er min forfar« følger med, når personen vælges', () => {
+    const onSaetMig = vi.fn();
+    render(<MinSide model={model} meId={null} onSaetMig={onSaetMig} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Det er min forfar' }));
+    expect(onSaetMig).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'birgitte' } });
+    fireEvent.click(screen.getByRole('option', { name: /Birgitte Eksempel/ }));
+    expect(onSaetMig).toHaveBeenCalledWith('2', 'forfar');
+  });
+
+  it('en valgt forfar omtales som forfar, og rollen kan skiftes', () => {
+    const onSaetMig = vi.fn();
+    render(<MigRolleContext.Provider value="forfar"><MinSide model={model} meId="1" onSaetMig={onSaetMig} /></MigRolleContext.Provider>);
+    expect(screen.getByTestId('min-side-valgt').textContent).toBe('Din forfar i Aarbogen: Otto Testesen (1634–1700)');
+    fireEvent.click(screen.getByRole('radio', { name: 'Det er mig' }));
+    expect(onSaetMig).toHaveBeenCalledWith('1', 'mig');
   });
 
   it('fjerner markeringen', () => {

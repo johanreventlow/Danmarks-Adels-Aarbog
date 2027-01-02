@@ -11,6 +11,7 @@ import {
   type Opstilling, type TraeKort, type TraeNode, type TraeSpor,
 } from '@daa/core';
 import { Link } from '../Link';
+import { useErForfar } from '../data/migRolle';
 import { personPath, slaegtskabPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { personSlaegter } from '../data/slaegter';
@@ -62,6 +63,8 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
   const kamera = useRef<Kamera | null>({ slags: 'vis' });
   const navn = (id: string) => model.byId[id]?.name ?? '';
   const mig = meId && model.byId[meId] ? meId : null;
+  const erForfar = useErForfar();
+  const jeg = erForfar ? null : mig; // læseren selv: kun da siger teksterne »dig« og »din«
 
   // ── Opstillingen ──────────────────────────────────────────────────────────
   const { spor, gren, midte, op, aabne, alle, form, bredde } = s;
@@ -270,7 +273,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
     const veje = vejeOp(model, midte, til);
     if (veje.length < 2 || !klar({ slags: 'veje', id: til }, resten.kender(til))) return;
     gem();
-    saet({ ...RENT, aabne: opAabne(veje), spor: { personer: new Set(veje.flat()), kanter: kanterAf(veje), trin: historik.length, ...vejeTekst(model, veje, mig) } }, { slags: 'tilpas' }, 'slaegt');
+    saet({ ...RENT, aabne: opAabne(veje), spor: { personer: new Set(veje.flat()), kanter: kanterAf(veje), trin: historik.length, ...vejeTekst(model, veje, jeg) } }, { slags: 'tilpas' }, 'slaegt');
     vaelg(til);
   };
   function iFamilie(a: string, b: string) {
@@ -285,7 +288,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
       const usikker = !l.usikker ? '' : ` Et led er ${l.weakestKonfidens}, så slægtskabet er ikke sikkert.`;
       const uenig = uenighedsTekst(model, l), flere = r.lines.length - 1;
       saet({ ...RENT, midte: l.lcaId, aabne: Object.fromEntries([...v.slice(1), ...w.slice(1)].map((p) => [`n${p}`, true])), spor: {
-        personer: new Set(id), kanter: kanterAf([v, w]), par, trin: historik.length, titel: slaegtskabsSaetning(model, l, mig),
+        personer: new Set(id), kanter: kanterAf([v, w]), par, trin: historik.length, titel: slaegtskabsSaetning(model, l, jeg),
         tekst: `${faellesAneTekst(l)}. ${slaegtledTekst(l)}.${usikker}${uenig ? ` ${uenig}` : ''}${flere ? ` Der findes også ${flere === 1 ? 'en anden vej' : `${talord(flere)} andre veje`}.` : ''}`,
       } }, { slags: 'tilpas' }, 'slaegt');
     }
@@ -378,7 +381,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
     }
     const ud = [...r].map(([y, g]) => {
       const fra = Math.min(...g.aar), til = Math.max(...g.aar);
-      return { y: g.top + H / 2, navn: y ? generationsNavn(y) : midte === mig ? (g.antal > 1 ? 'Din generation' : 'Dig') : g.antal > 1 ? 'Samme generation' : 'I midten', aar: !g.aar.length ? '' : fra === til ? `født ${fra}` : `født ${fra}–${til}` };
+      return { y: g.top + H / 2, navn: y ? generationsNavn(y) : midte === jeg ? (g.antal > 1 ? 'Din generation' : 'Dig') : g.antal > 1 ? 'Samme generation' : 'I midten', aar: !g.aar.length ? '' : fra === til ? `født ${fra}` : `født ${fra}–${til}` };
     });
     const g = o.noder.find((n) => n.slags === 'gren');
     if (g?.slags === 'gren' && !smal) for (let q = 1; q <= Math.max(...o.noder.map((n) => (n.slags === 'gren' ? n.led : 0))); q++) ud.push({ y: g.top + g.h - 8 - (q - 0.5) * GREN_LED, navn: generationsNavn(g.y + 1 - q), aar: '' });
@@ -441,7 +444,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
         )}
         {s.soeger && (
           <div className="st-besked" role="status">
-            <div><b>Hvem vil du sammenligne {s.soeger === mig ? 'dig' : navn(s.soeger)} med?</b>Tryk på et kort, eller søg efter en person.</div>
+            <div><b>Hvem vil du sammenligne {s.soeger === jeg ? 'dig' : navn(s.soeger)} med?</b>Tryk på et kort, eller søg efter en person.</div>
           </div>
         )}
         {besked && (
@@ -469,7 +472,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
         {kanGrene && !gren && <button type="button" className="st-pille" onClick={() => { gem(); saet({ form: iGrene ? 'alle' : 'grene' }, { slags: 'vis' }); }}>{iGrene ? 'Vis alle personer' : 'Vis i grene'}</button>}
         {s.soeger ? <button type="button" className="st-pille" onClick={luk}>Fortryd valget</button>
           : <button type="button" className="st-pille" onClick={medMig}>I familie?</button>}
-        {mig && (midte !== mig || spor || gren) && <button type="button" className="st-pille" onClick={() => onMidte?.(mig)}>Til dig</button>}
+        {mig && (midte !== mig || spor || gren) && <button type="button" className="st-pille" onClick={() => onMidte?.(mig)}>{erForfar ? 'Til din forfar' : 'Til dig'}</button>}
       </div>
       <div ref={flade} className="st-flade" role="group" aria-label="Stamtræet. Træk for at flytte det, og rul for at zoome. Piletasterne går mellem personerne." onPointerDown={ned} onKeyDown={taster}
         onDragStart={(e) => e.preventDefault()}

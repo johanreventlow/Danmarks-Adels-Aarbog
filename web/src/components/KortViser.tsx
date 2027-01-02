@@ -1,6 +1,7 @@
 // »Viser« på det fælles kort: alle slægter, op til fire slægter eller en persons steder. Søgefeltet finder steder, slægter og personer.
 import { MAKS_KORTSLAEGTER, slaegtsvalg, soeg, STANDARD_FILTRE, matchNavn, type Kortkreds, type KortStedSamlet } from '@daa/core';
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { useErForfar } from '../data/migRolle';
 import type { Slaegt } from '../data/nav';
 import type { Model } from '../data/types';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
@@ -14,6 +15,7 @@ export function KortViser({ model, slaegter, steder, valgte, person, mig, onSlae
   mig: string | null;
   onSlaegter: (slugs: string[]) => void; onPerson: (id: string, kreds: Kortkreds) => void; onSted: (sted: KortStedSamlet) => void;
 }) {
+  const erForfar = useErForfar();
   const [tekst, setTekst] = useState('');
   const q = useDeferredValue(tekst.trim());
   const fundne = useMemo(() => {
@@ -56,7 +58,7 @@ export function KortViser({ model, slaegter, steder, valgte, person, mig, onSlae
       ) : (
         <>
           {valg(!person && valgte.length === 0, 'Alle slægter', 'Hele Aarbogen', () => onSlaegter([]))}
-          {mig && valg(person?.id === mig, 'Dine aner', 'Steder, dine forfædre var knyttet til eller ejede', () => onPerson(mig, 'aner'))}
+          {mig && valg(person?.id === mig, erForfar ? 'Din forfars aner' : 'Dine aner', `Steder, ${erForfar ? 'din forfars' : 'dine'} forfædre var knyttet til eller ejede`, () => onPerson(mig, 'aner'))}
           {person && person.id !== mig && valg(true, model.byId[person.id]?.name ?? '', 'Personens steder', () => {})}
           {slaegter.length > 1 && (
             <div role="group" aria-label="Slægter">
