@@ -40,6 +40,8 @@ export * from './aarSpaend';
 export * from './geoSelectors';
 export * from './kortSteder';
 export * from './udsnit';
+export * from './landsdele';
+export * from './kortvalg';
 export * from './buildModel';
 export * from './tree';
 export * from './slaegtledVisning';

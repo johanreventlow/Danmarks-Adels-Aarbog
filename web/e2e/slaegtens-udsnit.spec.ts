@@ -50,7 +50,7 @@ for (const [slug, navn, fremmed] of [['reventlow', 'Reventlow', 'Asger Eksempel'
   test(`${navn}s side: ét udsnit, og ikke hele registret`, async ({ page }) => {
     const set = await mock(page);
     await page.goto(`/slaegt/${slug}`);
-    await expect(page.getByText(overskrift)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(slug === 'ask' ? overskrift : '2 personer · 0 besiddelser')).toBeVisible({ timeout: 15_000 }); // Prøvegård 8 har ingen ejer og hører ikke under en slægt
     await page.waitForLoadState('networkidle');
     expect([antal(set, 'public_slaegt_udsnit'), antal(set, 'public_besiddelse_slaegter'), ...hele(set)]).toEqual([1, 1, 0, 0, 0]);
     expect(set.filter((s) => s === 'slaegt')).toHaveLength(1);

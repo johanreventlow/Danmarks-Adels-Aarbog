@@ -1,11 +1,10 @@
-import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, slaegtensGeo, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
+import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, valgteSlaegtersGeo, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { harRigtigeData, useStore } from '../store/useStore';
 import { erSynligtPunkt, kortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
 import { filtrerKortPunkter, passerTilKortPeriode, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import { personensPunkter } from './kortSoegning';
-import { slaegtensBesiddelser, slaegtensIder } from './slaegter';
 
 const INGEN_STEDER: KortSted[] = [];
 
@@ -18,7 +17,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   genhent: () => void; fokus: { personId: string; navn: string } | null;
 } {
   const { filtre = STANDARD_KORTFILTRE, fokusPerson = null, slug } = opts ?? {};
-  const { linje, lag, visUdenAar } = filtre;
+  const { slaegter: valgteSlaegter, linje, lag, visUdenAar } = filtre;
   const fra = filtre.periode?.fra;
   const til = filtre.periode?.til;
   const periode = useMemo(() => fra === undefined || til === undefined ? null : { fra, til }, [fra, til]);
@@ -29,12 +28,9 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const slaegter = useStore((s) => s.slaegter);
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
-  // På en slægts side: dens personers steder og dens besiddelser. Med én synlig slægt som før.
-  const geo = useMemo(() => {
-    const ider = model && slug ? slaegtensIder(model, slaegter, slug) : null;
-    return !ider || !model || !slug ? heleGeo
-      : slaegtensGeo(heleGeo, ider, new Set(slaegtensBesiddelser(aux?.estateList ?? [], model, slaegter, slug).map((e) => e.id)));
-  }, [heleGeo, model, aux, slaegter, slug]);
+  // På en slægts side den slægt, på det fælles kort de valgte: personernes steder og besiddelserne. Med én synlig slægt deles intet op.
+  const geo = useMemo(() => model ? valgteSlaegtersGeo(heleGeo, model, aux?.estateList ?? [], slug ? [slug] : valgteSlaegter, slaegter) : heleGeo,
+    [heleGeo, model, aux, slaegter, slug, valgteSlaegter]);
   const geoLoading = useStore((s) => s.geoLoading);
   const geoLoaded = useStore((s) => s.geoLoaded);
   const geoFejl = useStore((s) => s.geoFejl);

@@ -1,10 +1,13 @@
-import { KORT_LAG } from '@daa/core';
+import { GODSER_MAX_ZOOM, KORT_LAG, LANDSDEL_MAX_ZOOM } from '@daa/core';
 import { daaKortStil, KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { Colors, NavigationSize } from '../../theme/tokens';
 import {
   indlejr, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
 } from '../geoMapHtml';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './daaKortProtokol';
+
+// Overblikkets klynger er større end de almindelige, så der højst står en håndfuld på en telefon.
+const OVERBLIK_RADIUS_PX = 70;
 
 export function daaKortHtml(noegle?: string): string {
   const stil = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: KORT_GLYPHS });
@@ -32,21 +35,14 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   const KORT_FORKLARING = ${indlejr(KORT_FORKLARING)};
   const KORT_FORKLARING_SKYGGE = ${indlejr(KORT_FORKLARING_SKYGGE)};
   const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true };
-  const klyngeTekst = (visTal) => visTal ? ['to-string', ['get', 'sum']] : '';
+  // Et tal på kortet er altid antal steder; hvor meget der er på ét sted, står i arket (decisions.md 2027-01-02).
+  const LANDSDEL_MAX = ${LANDSDEL_MAX_ZOOM};
+  const GODSER_MAX = ${GODSER_MAX_ZOOM};
+  // Lagene, der tegner alt; under overblikket venter de, til man er tæt på.
+  const ALT_LAG = ['${SKYGGE_ID}', 'kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => 'kort-minitegn-' + l)];
+  const klyngeTekst = (visTal) => visTal ? ['to-string', ['get', 'point_count']] : '';
   const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
   const erSamlet = ['==', ['get', 'art'], 'samlet'];
-  // Tal i midten af det samlede segl; ved siden af et enkelt segl, når flere personer/godser deler stedet.
-  const talTekst = ['case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], ''];
-  const talOffset = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
-  // Som web/kortTalStil.ts: hvidt på fyldt samlet segl, ellers bordeaux (grå: inkMuted) med papirhalo.
-  const variant = ['get', 'variant'];
-  const fyldtSamlet = ['all', erSamlet, ['any', ['==', variant, 'fuld'], ['==', variant, 'graa']]];
-  const erGraa = ['any', ['==', variant, 'graa'], ['==', variant, 'graa-hul']];
-  const talPaint = {
-    'text-color': ['case', fyldtSamlet, '#fff', erGraa, '${Colors.inkMuted}', '${Colors.bordeaux}'],
-    'text-halo-color': ['case', fyldtSamlet, 'rgba(0,0,0,0)', 'rgba(248,243,230,0.9)'],
-    'text-halo-width': 1.5,
-  };
   const tekstfarve = { 'text-color': '${Colors.ink}', 'text-halo-color': '${Colors.surfaceRaised}', 'text-halo-width': 1.5 };
 
   const map = new maplibregl.Map({
@@ -120,6 +116,18 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     return geojson([prik, { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }]);
   }
 
+  // Alle slægter begynder roligt: ét tal pr. landsdel, så få store klynger, og først tæt på alle steder.
+  function visOverblik(overblik, almindelige) {
+    const landsdele = overblik ? overblik.landsdele : [];
+    map.getSource('kort-landsdele').setData(geojson(landsdele.map(({ lat, lon, ...resten }) => ({
+      type: 'Feature', properties: resten, geometry: { type: 'Point', coordinates: [lon, lat] },
+    }))));
+    map.getSource('kort-mellem').setData(geojson(!overblik ? []
+      : overblik.kunGodser ? almindelige.filter((f) => f.properties.l_gods) : almindelige));
+    map.setFilter('kort-graa-mellem', overblik ? (overblik.kunGodser ? ['get', 'l_gods'] : ['has', 'noegle']) : ['literal', false]);
+    for (const lag of ALT_LAG) map.setLayerZoomRange(lag, overblik ? GODSER_MAX : 0, 24);
+  }
+
   function modtag(e) {
     if (e.origin || typeof e.data !== 'string') return;
     let besked;
@@ -147,10 +155,11 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         opdaterForklaring();
         map.getSource('kort-steder').setData(geojson(almindelige));
         map.getSource('kort-graa').setData(geojson(graa));
+        visOverblik(besked.overblik, almindelige);
         break;
       }
       case 'valgt':
-        for (const lag of ['kort-steder', 'kort-graa']) {
+        for (const lag of ['kort-steder', 'kort-graa', 'kort-mellem', 'kort-graa-mellem']) {
           map.setLayoutProperty(lag, 'icon-size', storrelseMedValg(besked.noegle));
         }
         for (const lag of ['kort-stednavn', 'kort-stednavn-graa']) {
@@ -177,7 +186,10 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         }
         const plads = map.getCanvas().clientHeight - bundPadding;
         const kant = Math.max(0, Math.min(24, (plads - 1) / 2));
-        map.fitBounds(besked.bbox, { padding: kant, maxZoom: KLYNGE_LOFT_ZOOM, duration: VARIGHED });
+        const tilpas = { padding: kant, maxZoom: KLYNGE_LOFT_ZOOM };
+        const kamera = typeof besked.minZoom === 'number' ? map.cameraForBounds(besked.bbox, tilpas) : null;
+        if (kamera) map.easeTo({ ...kamera, zoom: Math.max(kamera.zoom, besked.minZoom), duration: VARIGHED });
+        else map.fitBounds(besked.bbox, { ...tilpas, duration: VARIGHED });
         break;
       }
       case 'gendan':
@@ -201,7 +213,9 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     const trykNr = ++senesteTryk;
     const lag = [];
     if (map.isSourceLoaded('kort-steder')) lag.push('kort-steder', 'kort-klynger', ...KORT_LAG.map((l) => 'kort-minitegn-' + l));
-    if (map.isSourceLoaded('kort-graa')) lag.push('kort-graa');
+    if (map.isSourceLoaded('kort-graa')) lag.push('kort-graa', 'kort-graa-mellem');
+    if (map.isSourceLoaded('kort-landsdele')) lag.push('kort-landsdele');
+    if (map.isSourceLoaded('kort-mellem')) lag.push('kort-mellem', 'kort-mellem-klynger');
     if (lag.length === 0) return;
     const { x, y } = e.point;
     const halv = TRYKMAAL / 2;
@@ -213,16 +227,20 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
       return Math.hypot(punkt.x - x, punkt.y - y);
     };
     // Synlige steder og klynger går forud for grå: et gråt sted under en klynge må ikke vinde trykket.
-    const graa = (feature) => feature.layer?.id === 'kort-graa' ? 1 : 0;
+    const graa = (feature) => ['kort-graa', 'kort-graa-mellem'].includes(feature.layer?.id) ? 1 : 0;
     const f = fund.sort((a, b) => graa(a) - graa(b) || afstandTilFinger(a) - afstandTilFinger(b))[0];
     if (!f) return;
     const { cluster_id, point_count, noegle } = f.properties;
+    if (f.layer?.id === 'kort-landsdele') {
+      send({ t: 'landsdelTryk', id: f.properties.id });
+      return;
+    }
     if (typeof noegle === 'string') {
       send({ t: 'stedTryk', noegle });
       return;
     }
 
-    const kilde = map.getSource('kort-steder');
+    const kilde = map.getSource(f.layer?.id === 'kort-mellem-klynger' ? 'kort-mellem' : 'kort-steder');
     const version = stederVersion;
     const erAktuelt = () => version === stederVersion && trykNr === senesteTryk;
     let zoom;
@@ -245,9 +263,12 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   map.on('load', () => {
     map.addSource('kort-steder', {
       type: 'geojson', data: geojson(), cluster: true, clusterRadius: ${KLYNGE_RADIUS_PX}, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
-      clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     map.addSource('kort-graa', { type: 'geojson', data: geojson(), cluster: false });
+    map.addSource('kort-landsdele', { type: 'geojson', data: geojson() });
+    map.addSource('kort-mellem', {
+      type: 'geojson', data: geojson(), cluster: true, clusterRadius: ${OVERBLIK_RADIUS_PX}, clusterMaxZoom: ${Math.floor(GODSER_MAX_ZOOM)},
+    });
     map.addSource('placering', { type: 'geojson', data: geojson() });
     map.addSource('${SKYGGE_ID}', { type: 'geojson', data: geojson(), cluster: false });
     // Bløde skygger under usikre steder, under alle andre lag og ikke i trykkets lagliste.
@@ -257,21 +278,34 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
       paint: { 'fill-color': '${Colors.gold}', 'fill-opacity': 0.16 } });
     // Grå steder under klynger og steder, så et gråt sted aldrig skygger for et synligt.
     map.addLayer({ id: 'kort-graa', type: 'symbol', source: 'kort-graa',
-      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), 'text-field': talTekst,
-        'text-offset': talOffset, ...kortskrift, 'text-size': 12, ...OVERLAP },
-      paint: talPaint });
+      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), ...OVERLAP } });
     map.addLayer({ id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
       layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': klyngeTekst(true), ...kortskrift, 'text-size': 12, ...OVERLAP },
       paint: { 'text-color': '#fff' } });
     map.addLayer({ id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
-      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), 'text-field': talTekst,
-        'text-offset': talOffset, ...kortskrift, 'text-size': 12, ...OVERLAP },
-      paint: talPaint });
+      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), ...OVERLAP } });
     for (const lag of KORT_LAG) {
       map.addLayer({ id: 'kort-minitegn-' + lag, type: 'symbol', source: 'kort-steder',
         filter: ['all', ['==', ['get', 'art'], 'samlet'], ['get', 'l_' + lag]],
         layout: { 'icon-image': 'minitegn-' + lag, 'icon-offset': MINITEGN_OFFSET[lag], ...OVERLAP } });
     }
+    const mellem = { minzoom: LANDSDEL_MAX, maxzoom: GODSER_MAX };
+    map.addLayer({ id: 'kort-graa-mellem', type: 'symbol', source: 'kort-graa', ...mellem, filter: ['literal', false],
+      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), ...OVERLAP } });
+    map.addLayer({ id: 'kort-mellem-klynger', type: 'symbol', source: 'kort-mellem', ...mellem, filter: ['has', 'point_count'],
+      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': klyngeTekst(true), ...kortskrift, 'text-size': 12, ...OVERLAP },
+      paint: { 'text-color': '#fff' } });
+    map.addLayer({ id: 'kort-mellem', type: 'symbol', source: 'kort-mellem', ...mellem, filter: ['!', ['has', 'point_count']],
+      layout: { 'icon-image': seglBillede, 'icon-size': storrelseMedValg(null), ...OVERLAP } });
+    // Navnet står under tallet, men Nordsjællands over det, så det ikke dækker Sjællands tal.
+    const nord = ['==', ['get', 'id'], 'nordsjaelland'];
+    map.addLayer({ id: 'kort-landsdelsnavne', type: 'symbol', source: 'kort-landsdele', maxzoom: LANDSDEL_MAX,
+      layout: { ...kortskrift, 'text-field': '{navn}', 'text-size': 12, 'text-max-width': 8, 'text-anchor': ['case', nord, 'bottom', 'top'],
+        'text-offset': ['case', nord, ['literal', [0, -1.5]], ['literal', [0, 1.5]]] },
+      paint: tekstfarve });
+    map.addLayer({ id: 'kort-landsdele', type: 'symbol', source: 'kort-landsdele', maxzoom: LANDSDEL_MAX,
+      layout: { 'icon-image': 'segl-samlet-fuld', 'icon-size': 1.3, 'text-field': ['to-string', ['get', 'antal']], ...kortskrift, 'text-size': 13, ...OVERLAP },
+      paint: { 'text-color': '#fff' } });
     for (const [id, source] of [['kort-stednavn', 'kort-steder'], ['kort-stednavn-graa', 'kort-graa']]) {
       map.addLayer({ id, type: 'symbol', source, filter: valgtFilter(null),
         layout: { ...kortskrift, 'text-field': '{navn}', 'text-anchor': 'bottom', 'text-size': 14, 'text-allow-overlap': true,

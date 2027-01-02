@@ -105,13 +105,13 @@ afterEach(cleanup);
 describe('hvilket grundlag siden bruger', () => {
   test('gæst: slægtens side henter kun udsnittet, og besiddelserne står hos databasens slægt', async () => {
     await start('/slaegt/reventlow');
-    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser')); // også den uden kendt ejer, som i dag
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser')); // den uden kendt ejer hører ikke under en slægt
     await gaa('/slaegt/ask');
     await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     await gaa('/slaegt/ask/besiddelser?visning=kort');
     await waitFor(() => expect(side()).toBe('kort over 2, 3 punkter')); // to fødesteder og besiddelsen
     await gaa('/slaegt/reventlow');
-    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     expect([udsnitKald(), kald('public_besiddelse_slaegter').length]).toEqual([['1', '2'], 1]);
     expect(mocks.loadModel).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('hvilket grundlag siden bruger', () => {
     await gaa('/min-side');
     expect(mocks.loadModel).toHaveBeenCalledTimes(1);
     await gaa('/slaegt/reventlow');
-    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
   });
   test('redaktøren bruger hele registret', async () => {
@@ -214,9 +214,11 @@ test('bogmærker uden for udsnittet bliver stående', async () => {
 });
 test('ejertallet siges kun, når udsnittet kender alle ejerne', async () => {
   const gods = (id: string, ejerIds: string[]) => ({ id, navn: `Gods ${id}`, slags: 'gods', ownerCount: ejerIds.length, ejerIds });
-  mocks.estates.mockResolvedValue({ estates: [gods('70', ['1', '11', '2']), gods('72', ['2', '3'])], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
+  mocks.estates.mockResolvedValue({ estates: [gods('70', ['1', '11', '2']), gods('71', ['2', '3'])], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   await start('/slaegt/reventlow');
-  expect(mocks.feed!.estates!.map((e) => [e.id, e.ownerCount])).toEqual([['70', 2], ['72', 0]]); // 11 er 1
+  expect(mocks.feed!.estates!.map((e) => [e.id, e.ownerCount])).toEqual([['70', 2]]); // 11 er 1
+  await gaa('/slaegt/ask');
+  await waitFor(() => expect(mocks.feed!.estates!.map((e) => [e.id, e.ownerCount])).toEqual([['71', 0]]));
 });
 
 describe('fund fra gennemgangen af PR 1034', () => {
@@ -249,7 +251,7 @@ describe('fund fra gennemgangen af PR 1034', () => {
     await start('/slaegt/ask');
     await ro(600);
     await gaa('/slaegt/reventlow');
-    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     cleanup();
     slaegterneFejler(99);
     await start('/slaegt/ask');
@@ -269,7 +271,7 @@ describe('fund fra gennemgangen af PR 1034', () => {
     mocks.currentSession.mockResolvedValue(MEDLEM);
     await act(async () => { mocks.auth!('SIGNED_IN', 'u1'); });
     await ro(); await ro();
-    await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual(['Reventlow: Karen, Otto, Otto; 2 besiddelser', null]));
+    await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual(['Reventlow: Karen, Otto, Otto; 1 besiddelser', null]));
     expect(['1', '11'].map(mocks.feed!.hasBookmark)).toEqual([false, true]);
   });
   test('rollen hænger: »Prøv igen« slår den op igen', async () => {
@@ -314,7 +316,7 @@ describe('fund fra gennemgangen af PR 1034', () => {
     await m.loes(fuldModel(ALT));
     await waitFor(() => expect(side()).toBe(KORTET));
     await gaa('/slaegt/reventlow'); // næste slægt bruger det, der er hentet
-    await waitFor(() => expect([side(), udsnitKald()]).toEqual(['Reventlow: Karen, Otto; 2 besiddelser', ['2']]));
+    await waitFor(() => expect([side(), udsnitKald()]).toEqual(['Reventlow: Karen, Otto; 1 besiddelser', ['2']]));
   });
   test('ufuldstændigt udsnit: det siges, og »Prøv igen« tømmer ikke kortet', async () => {
     mocks.travle.add('source');
