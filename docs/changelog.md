@@ -6,6 +6,14 @@ Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofe
 eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
 databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
 
+## 2027-01-02 — Stamtræet på web er ét stort træ
+
+Fokus-visningen på web er afløst af ét stort træ, man flytter, zoomer og folder ud. **Familie** viser de nærmeste, **Slægt** to til seks led op, og de tidligere kolonner hedder nu **Aarbogen**.
+Ægtefæller har egne kort, og hvert barn hænger ved sine egne forældre, uanset hvem der står i midten. Når træet bliver for bredt til at læse, samles de ældste led i grene, der åbnes én ad gangen.
+»I familie?« tegner vejen i træet og siger slægtskabet på almindeligt dansk. Man kan følge fædrene eller mødrene linje og se alle veje til en ane, der står flere steder; formodede led siges med
+ord. Et tryk på et kort vælger personen, »Sæt i midten« bygger træet om, og »‹ Tilbage« genskaber det forrige udsnit. Våbnene står i farve. Trin A3 i
+`docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`; startsiden uden valgt person og stop ved indgiftede (#792) følger. Kun web, ingen databaseændring.
+
 ## 2027-01-02 — Mobilens fælles kort: vælg slægter, og begynd roligt
 
 Kortet over alle slægter begynder nu med ét tal pr. landsdel. Tættere på kommer godserne i få store klynger, og helt tæt på alle steder. Kortet skriver, når det kun viser godser, og med ét tryk kommer

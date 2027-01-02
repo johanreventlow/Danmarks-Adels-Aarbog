@@ -1,22 +1,22 @@
-// ---- Stamtræ (variant A "Fokus" + variant B "Kolonner") ----
+// ---- Stamtræ: det store træ (Familie og Slægt, StortTrae.tsx) og kolonnerne (»Aarbogen«) ----
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme komponent, blot flyttet fil.
 // Eksporteret så drill-down/toggle/reset-adfærden kan komponent-testes uden hele Folgesvend.
-// onPick = fokus-hop MED historik (variant A-kort, matcher designets goToPerson). onFocus =
-// drill-valg UDEN historik (variant B-kolonner, matcher designets selectAt) — så en dyb drill
-// ikke fylder detalje-panelets tilbage-stak med hvert generations-trin.
+// onPick = fokus-hop MED historik. onFocus = valg i træet UDEN historik, så en vandring gennem
+// mange led ikke fylder detalje-panelets tilbage-stak.
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
 import { buildBidirectionalColumns, visCentrer } from '@daa/core';
 import { ViewHeader, BookmarkFlag } from './primitives';
-import { FokusTrae } from './FokusTrae';
+import { StortTrae, type TraeVisning } from './StortTrae';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn, meId }: {
+  meId?: string | null;
   slaegtNavn?: string | null; // null: træet uden slægt (personen hører til flere eller ingen)
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
   // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
@@ -33,9 +33,8 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   personHref?: (id: string) => string;
   hasBookmark: (id: string) => boolean; onToggleBookmark: (id: string) => void; search: TreeSearchBundle;
 }) {
-  // Visnings-variant (segmenteret kontrol) — bevares på tværs af fokus-skift (nulstilles kun når
-  // TreeView unmountes ved mode-skift til Godser/Våben/Slægtskab). Matcher designets state.variant.
-  const [variant, setVariant] = useState<'A' | 'B'>('A');
+  // Visningen bevares på tværs af fokus-skift (nulstilles kun, når man forlader stamtræet). 'B' er kolonnerne.
+  const [variant, setVariant] = useState<TraeVisning | 'B'>('familie');
   const smal = useSmalSkaerm();
   // Bidirektionel drill-tilstand (variant B): fast anker + valgte aner (op) + valgte efterkommere (ned).
   // up[i] = valgt forælder i ane-ring i+1; down[i] = valgt barn i efterkommer-ring i+1.
@@ -44,7 +43,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   const [down, setDown] = useState<string[]>([]);
   const colsRef = useRef<HTMLDivElement>(null);
   const anchorIdxRef = useRef(0);           // indeks på anker-kolonnen (til centrering)
-  const prevUp = useRef(0), prevDown = useRef(0), prevAnchor = useRef<string | null>(null), prevVariant = useRef<'A' | 'B'>('A');
+  const prevUp = useRef(0), prevDown = useRef(0), prevAnchor = useRef<string | null>(null), prevVariant = useRef<TraeVisning | 'B'>('familie');
   const STRIDE = 222;                        // kolonnebredde 208 + gap 14
   // Memoiseret som mobil (tree.tsx): undgår gen-beregning ved urelaterede parent-re-renders
   // (browse-tastetryk, bogmærke-toggle) — den delte bygger er byte-identisk, memo er kun call-site.
@@ -109,7 +108,6 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   if (!model || !focusId) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   const f = model.byId[focusId];
   if (!f) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Ukendt person.</div>;
-  // Fokusvisningen (variant A) bor i FokusTrae.tsx (fase 5c); her er kun Kolonner (variant B).
   const childCount = (id: string) => model.indexes.childIdx[id]?.size ?? 0;
   const hasParents = (id: string) => (model.indexes.parentsByChild[id]?.length ?? 0) > 0;
 
@@ -133,17 +131,17 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   return (
     <div style={{ padding: 'clamp(16px, 4vw, 30px) clamp(16px, 4vw, 40px) 50px', position: 'relative', minHeight: '100%' }}>
       <div style={{ position: 'relative', zIndex: 1 }}>
-      {/* Header: titel til venstre, segmenteret kontrol (Fokus/Kolonner) til højre. */}
+      {/* Header: titel til venstre, visningen til højre. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
           <ViewHeader title="Stamtræ" mb="0" slaegt={slaegtNavn} />
           {startFra}
         </div>
         <div role="group" aria-label="Visning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
-          {(['A', 'B'] as const).map((v) => {
+          {(['familie', 'slaegt', 'B'] as const).map((v) => {
             const active = variant === v;
             return (
-              <button key={v} type="button" aria-pressed={active} onClick={() => setVariant(v)} style={{ padding: '7px 16px', borderRadius: 7, border: 0, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkSecondary }}>{v === 'A' ? 'Fokus' : 'Kolonner'}</button>
+              <button key={v} type="button" aria-pressed={active} onClick={() => setVariant(v)} style={{ padding: '7px 16px', borderRadius: 7, border: 0, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkSecondary }}>{v === 'B' ? 'Aarbogen' : v === 'slaegt' ? 'Slægt' : 'Familie'}</button>
             );
           })}
         </div>
@@ -152,7 +150,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
       {/* Søgning-i-træet (§4): søgefelt + fane-bånd + resultat-grid, over selve træet. */}
       <TreeSearch {...search} />
 
-      {!search.showResults && (variant === 'B' ? (
+      {!search.showResults && variant === 'B' && (
         <div ref={colsRef} data-scroll style={{ display: 'flex', gap: 14, overflowX: 'auto', padding: '10px 0 16px', alignItems: 'flex-start' }}>
           {cols.map((col) => (
             <div key={col.key} style={{ flex: 'none', width: 208, display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -236,10 +234,14 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
             </div>
           ))}
         </div>
-      ) : (
-        <FokusTrae model={model} focusId={focusId} onPick={onPick} onFocus={onFocus} personHref={personHref}
-          hasBookmark={hasBookmark} onToggleBookmark={onToggleBookmark} smal={smal} />
-      ))}
+      )}
+      {/* Bliver stående bag søgeresultaterne: »I familie?« venter på svaret, og Tilbage skal kunne huske. */}
+      {variant !== 'B' && (
+        <div style={{ display: search.showResults ? 'none' : undefined }}>
+          <StortTrae model={model} valgt={focusId} meId={meId} vis={variant} onVis={setVariant} onFocus={onFocus} onNoter={onNoter} onOpen={onOpen} onMidte={onMidte ?? onPick}
+            nulstilToken={nulstilToken} smal={smal} personHref={personHref} hasBookmark={hasBookmark} onToggleBookmark={onToggleBookmark} />
+        </div>
+      )}
       </div>
     </div>
   );
