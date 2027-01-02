@@ -1,9 +1,10 @@
 // Min side (/min-side): læserens egne valg. »Det er mig« flyttede hertil fra personsiden — markeringen gemmes
-// kun i denne browser (localStorage, intet login) og bruges til slægtskabslinjen over navnet på personsiderne og
+// kun i denne browser (localStorage, intet login). Står læseren ikke selv i bogen, kan det være en forfar. Valget bruges til slægtskabslinjen over navnet på personsiderne og
 // som første person i »Er vi i familie?«. Bogmærkerne har deres egen side (/min-side/bogmaerker); her er kun linket.
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
+import { useErForfar, type MigRolle } from '../data/migRolle';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { useSmalSkaerm } from '../useSmalSkaerm';
@@ -17,11 +18,14 @@ const tekst: CSSProperties = { margin: 0, fontSize: 15, lineHeight: '24px', colo
 export function MinSide({ model, meId, onSaetMig }: {
   model: Model | null;
   meId: string | null; // kanonisk id for »Det er mig«
-  onSaetMig: (id: string | null) => void;
+  onSaetMig: (id: string | null, rolle?: MigRolle) => void;
 }) {
   const smal = useSmalSkaerm();
+  const erForfar = useErForfar();
+  const [naeste, setNaeste] = useState<MigRolle>('mig'); // før en person er valgt
   if (!model) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div>;
   const me = meId ? model.byId[meId] ?? null : null;
+  const rolle = me ? (erForfar ? 'forfar' : 'mig') : naeste;
   return (
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 20 : 28, fontFamily: T.sans, color: T.ink }}>
       <header style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -30,21 +34,30 @@ export function MinSide({ model, meId, onSaetMig }: {
       </header>
 
       <section aria-labelledby="min-side-mig" style={sektion}>
-        <h2 id="min-side-mig" style={overskrift}>Det er mig</h2>
+        <h2 id="min-side-mig" style={overskrift}>Din plads i Aarbogen</h2>
         <p style={tekst}>
-          Vælg den person i Aarbogen, der er dig. Valget gemmes kun i denne browser. Det bruges til at vise dit slægtskab
-          øverst på personsiderne og som første person i »Er vi i familie?«.
+          Vælg dig selv. Står du ikke i bogen, så vælg din nærmeste forfar, der gør, fx din farfar eller oldemor. Valget gemmes
+          kun i denne browser. Stamtræet, kortet, personsiderne og »Er vi i familie?« tager udgangspunkt i det.
         </p>
+        <fieldset style={{ margin: 0, padding: 0, border: 0, display: 'flex', flexWrap: 'wrap', gap: '4px 24px' }}>
+          <legend style={{ ...etiket, color: T.inkMuted, padding: 0, marginBottom: 4 }}>Hvem er personen?</legend>
+          {([['mig', 'Det er mig'], ['forfar', 'Det er min forfar']] as const).map(([r, navn]) => (
+            <label key={r} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, fontSize: 15, color: T.ink, cursor: 'pointer' }}>
+              <input type="radio" name="mig-rolle" checked={rolle === r} onChange={() => { setNaeste(r); if (me) onSaetMig(me.id, r); }} style={{ width: 18, height: 18, margin: 0, accentColor: T.bordeaux }} />
+              {navn}
+            </label>
+          ))}
+        </fieldset>
         <p data-testid="min-side-valgt" style={{ ...tekst, color: T.ink }}>
           {me ? (
-            <>Du er valgt som{' '}
+            <>{erForfar ? 'Din forfar i Aarbogen:' : 'Du er valgt som'}{' '}
               <Link href={personPath(me.id)} style={{ fontWeight: 600, color: T.bordeaux, textDecoration: 'underline' }}>
                 {me.name}{me.years ? ` (${me.years})` : ''}
               </Link>
             </>
           ) : 'Ingen valgt'}
         </p>
-        <PersonVaelger label="Vælg eller skift person" smal={smal} model={model} valgtId={me?.id ?? null} valgt={me} onVaelg={(id) => onSaetMig(id)} />
+        <PersonVaelger label="Vælg eller skift person" smal={smal} model={model} valgtId={me?.id ?? null} valgt={me} onVaelg={(id) => onSaetMig(id, rolle)} />
         {me && (
           <button type="button" onClick={() => onSaetMig(null)}
             style={{ alignSelf: 'flex-start', minHeight: smal ? 44 : undefined, fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '10px 16px', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink, cursor: 'pointer' }}>

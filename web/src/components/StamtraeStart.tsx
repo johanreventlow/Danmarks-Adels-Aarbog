@@ -20,6 +20,7 @@ export function StamtraeStart({ model, onVaelg }: { model: Model; onVaelg: (id: 
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', marginTop: 20 }}>
         <Link href="/slaegtskab" style={link}>Er vi i familie? Sammenlign to personer →</Link>
+        <Link href="/min-side" style={link}>Vælg dig selv eller din nærmeste forfar →</Link>
         <Link href="/slaegter" style={link}>Begynd med en slægt →</Link>
       </div>
     </div>

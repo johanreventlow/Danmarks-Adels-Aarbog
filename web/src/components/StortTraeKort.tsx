@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { TRAE, konfTekst, parentsOf, udgaveUenighed, vaabenLinjeIder, type TraeGren, type TraeKort, type TraeStreg } from '@daa/core';
 import { Link } from '../Link';
 import { kunIAeldreTekst } from '../data/kunIAeldre';
+import { useErForfar } from '../data/migRolle';
 import type { Slaegt } from '../data/nav';
 import { personSlaegter } from '../data/slaegter';
 import type { Model } from '../data/types';
@@ -24,6 +25,7 @@ export function Kort({ model, kort: k, valgt, erMig, steder, slaegt, href, onTry
   onTryk: (id: string) => void; onFold: (r: 'o' | 'n' | 's', k: TraeKort) => void; onFocus: () => void;
 }) {
   const { id } = k;
+  const erForfar = useErForfar();
   if (!id || !href) return <div className="st-kort"><span className="ord"><b>{k.navn}</b></span></div>;
   const p = model.byId[id], uenig = udgaveUenighed(model, id), kunI = kunIAeldreTekst(model, id);
   const foraeldre = parentsOf(model, id).map((f) => ({ id: f.id, konf: konfTekst(model.indexes.konfByEdge?.[`${id}|${f.id}`]) }));
@@ -46,7 +48,7 @@ export function Kort({ model, kort: k, valgt, erMig, steder, slaegt, href, onTry
         <Vaaben model={model} id={id} slaegt={slaegt} size={28} />
         <span className="ord"><b>{p.name}</b>{p.years && <small>{p.years}</small>}{maerker.map((m) => <small key={m.tekst} className={m.fejl ? 'maerke fejl' : 'maerke'} title={m.mere}>{m.tekst}</small>)}</span>
       </Link>
-      {erMig && <span className="st-maerkat">Dig</span>}
+      {erMig && <span className={`st-maerkat${erForfar && k.foraeldre ? ' over' : ''}`}>{erForfar ? 'Din forfar' : 'Dig'}</span>}
       {steder > 1 && <span className="st-maerkat steder">{steder} steder</span>}
       {k.foraeldre && fold('o', 'op', k.foraeldreAabne, '▲', 0, 'forældre')}
       {!!k.boern && fold('n', `ned${beggeNede ? ' h' : ''}`, k.boernAabne, '▼', k.boern, `${k.boern} ${k.boern === 1 ? 'barn' : 'børn'}`)}

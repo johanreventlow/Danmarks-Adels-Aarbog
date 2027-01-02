@@ -5,6 +5,11 @@
 En kirkebog, et skifte, en bog, en artikel eller et andet arkivstykke kan nu registreres dér, hvor man vælger kilde til en oplysning, og bliver valgt med det samme. Før kunne man kun skrive
 en note, og læserne så »Redaktionens oplysning« uden kilde. Gælder ikke embeder, skrivemåder og ejerforhold, hvor ordene altid er bogens. Kun web, ingen databaseændring.
 
+## 2027-01-02 — »Det er min forfar« på web
+
+Den, der ikke selv står i Aarbogen, kan nu vælge sin nærmeste forfar på Min side, som i appen. Stamtræet, kortet, »Er vi i familie?« og personsiderne tager udgangspunkt i forfaren og siger »din forfar«,
+aldrig »dig«. Personsiden siger også slægtskabet, fx »Din forfars onkel«; det gør appen ikke endnu. Valget gemmes kun i browseren, og forfarens aner kommer ikke i kortets adresse. Ingen databaseændring.
+
 ## 2027-01-02 — Redaktionen spørger, før umulige årstal gemmes (#552, R40-02)
 
 Er en person født efter sin død, eller passer et barns fødselsår ikke med en forælders år, spørger siden før »Gem«. Redaktøren kan altid svare »Gem alligevel«, for kilden kan skrive det sådan.

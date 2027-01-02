@@ -8,6 +8,7 @@ import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
 import { faellesAneTekst, ingenForbindelseTekst, slaegtledTekst, vejTrin } from '../data/slaegtskab';
 import type { IngenForbindelse } from '../data/slaegtskab';
+import { useErForfar } from '../data/migRolle';
 import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
 import { traeSlug } from '../data/slaegter';
@@ -26,6 +27,7 @@ export function RelateView({ model, relA: relAUrl, relB, meId, onVaelg }: {
   onVaelg: (a: string | null, b: string | null) => void;
 }) {
   const smal = useSmalSkaerm();
+  const erForfar = useErForfar();
   // Mobiltegningen: på smal skærm er »Det er mig« første person, når adressen ikke selv har valgt nogen.
   // Et delt link (a eller b sat) overstyres aldrig.
   const relA = relAUrl ?? (smal && !relB && meId ? meId : null);
@@ -57,7 +59,7 @@ export function RelateView({ model, relA: relAUrl, relB, meId, onVaelg }: {
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>
             <button type="button" onClick={() => onVaelg(me.id, relB === me.id ? null : relB)}
               style={{ font: 'inherit', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>
-              Brug »Det er mig« ({me.name}) som første person
+              Brug {erForfar ? 'din forfar' : '»Det er mig«'} ({me.name}) som første person
             </button>
           </p>
         )}
