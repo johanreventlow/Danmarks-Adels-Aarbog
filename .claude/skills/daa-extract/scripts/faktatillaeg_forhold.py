@@ -1,7 +1,8 @@
 """7b L3: planens godser og embeder som forhold (plan 2027-01-01-7b-l3-skriver, opgave 6). Bruges af faktatillaeg_ark.py --leverance L3.
 
 Hver række, planen siger skrives, bliver 1-5 forhold i serverens payloadform. Ord, der står i forslagets tekst, bliver til positioner; kun læste ord, der
-ikke står der, sendes som tekst. Står et læst ord flere steder, eller kun med en anden skrivemåde, vælger et menneske stedet. Citatet er det mindste udsnit, der dækker rækkens udpegede dele, eller hele teksten, når intet er udpeget.
+ikke står der, sendes som tekst. Står et læst ord flere steder, eller kun med en anden skrivemåde, vælger et menneske stedet. Citatet er det mindste udsnit,
+der dækker rækkens udpegede dele, eller hele teksten, når intet er udpeget.
 
 En anden person i citatet: ethvert ord og enhver forkortelse inde i citatet og uden for rækkens dele giver et kort, medmindre det er et småord (SMAAORD),
 en dato eller et tal. Reglen stopper hellere for tit: kortet kan besvares med det samme udsnit, og så står ordene i arkets private forhold.json.
