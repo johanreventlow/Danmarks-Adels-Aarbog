@@ -231,6 +231,8 @@ export type Model = {
   navneformer?: Record<string, string[]>;
   // Slægter (id) med en præsensliste. Kun web.
   presensSlaegter?: string[];
+  // Kun et udsnit af registret (#622): personer, hvis ægtefæller, børn og søskende måske ikke er hentet. Mangler feltet, er alle hentet helt.
+  ikkeHeltHentet?: ReadonlySet<string>;
   // "Kilde i Aarbogen"-referencer pr. person (§ + trykt værk + "Linje X, nr. N"). Valgfrit.
   sourcesBy?: Record<string, SourceRef[]>;
   // samme_som-collapse: ethvert medlems-id → kanonisk id. Bor på modellen (én kilde), så
