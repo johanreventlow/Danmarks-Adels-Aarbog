@@ -54,6 +54,7 @@ test('en sides fil svarer 404: resten står, andre sider virker, og genindlæsni
   await expect(page.getByRole('heading', { level: 1, name: 'Slægter' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Siden kunne ikke hentes' })).toHaveCount(0);
   await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Siden kunne ikke hentes' })).toBeVisible(); // filen prøves igen; stadig spærret
   fil.spaerret = false;
   await page.getByRole('button', { name: 'Genindlæs siden' }).click();
   await expect(page.getByRole('heading', { name: OVERSKRIFT })).toBeVisible();
