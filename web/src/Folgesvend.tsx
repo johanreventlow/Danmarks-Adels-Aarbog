@@ -1189,7 +1189,7 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView slaegtNavn={sideSlaegt?.navn ?? null} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+            : mode === 'tree' ? <TreeView meId={meCanon} slaegtNavn={sideSlaegt?.navn ?? null} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
               startFra={model ? <StartFra model={slaegtModel!} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}

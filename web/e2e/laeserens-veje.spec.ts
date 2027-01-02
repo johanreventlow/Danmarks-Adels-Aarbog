@@ -118,24 +118,25 @@ test.describe('»Er vi i familie?«', () => {
 });
 
 test.describe('stamtræet', () => {
-  // Kun personen i midten har et link til sin egen side; slægtninge kan stå i træet, uden at midten er flyttet.
-  const midten = (page: Page, navn: string) => page.getByRole('main').getByRole('link', { name: `Åbn personsiden for ${navn}` });
+  // Kun den valgte har et link til sin egen side; den valgte og midten er den samme, til man trykker på et andet kort.
+  const valgt = (page: Page, navn: string) => page.getByRole('main').getByRole('link', { name: `Åbn personsiden for ${navn}` });
+  const traeet = (page: Page) => page.getByRole('group', { name: /^Stamtræet/ });
 
-  test('forældre og børn står om personen, og et klik flytter midten', async ({ page }) => {
+  test('forældre og børn står om personen; et klik vælger, og »Sæt i midten« bygger træet om', async ({ page }) => {
     await mock(page);
     await page.goto('/slaegt/reventlow/stamtrae?fokus=3');
-    const link = (navn: string) => page.getByRole('main').getByRole('link', { name: new RegExp(navn) });
-    await expect(midten(page, 'Henrik Eksempel')).toBeVisible();
-    await expect(link('Otto Eksempel.*Far')).toBeVisible();
-    await expect(link('Karen Eksempel.*Mor')).toBeVisible();
-    await expect(link('Ida Eksempel').first()).toBeVisible();
-    await expect(link('Jens Prøvesen')).toHaveCount(0);
-    await link('Karen Eksempel').first().click();
+    const kort = (navn: string) => traeet(page).getByRole('link', { name: new RegExp(`^${navn}`) });
+    await expect(valgt(page, 'Henrik Eksempel')).toBeVisible();
+    await expect(kort('Otto Eksempel')).toBeVisible();
+    await expect(kort('Ida Eksempel').first()).toBeVisible();
+    await expect(kort('Jens Prøvesen')).toHaveCount(0);
+    await kort('Karen Eksempel').first().click();
     await expect(page).toHaveURL(/fokus=2/);
-    await expect(midten(page, 'Karen Eksempel')).toBeVisible();
-    await page.goBack();
-    await expect(page).toHaveURL(/fokus=3/);
-    await expect(midten(page, 'Henrik Eksempel')).toBeVisible();
+    await expect(valgt(page, 'Karen Eksempel')).toBeVisible();
+    await page.getByRole('button', { name: 'Sæt i midten' }).click();
+    await expect(page.locator('.st-k.midte')).toContainText('Karen Eksempel');
+    await page.getByRole('button', { name: '‹ Tilbage', exact: true }).click();
+    await expect(page.locator('.st-k.midte')).toContainText('Henrik Eksempel');
   });
 
   test('søgning i slægten finder en person og sætter den i midten', async ({ page }) => {
@@ -144,7 +145,8 @@ test.describe('stamtræet', () => {
     await page.getByRole('searchbox', { name: 'Søg person' }).fill('Jens');
     await page.getByRole('main').getByRole('link', { name: /Jens Prøvesen/ }).click();
     await expect(page).toHaveURL(/fokus=6/);
-    await expect(midten(page, 'Jens Prøvesen')).toBeVisible();
+    await expect(valgt(page, 'Jens Prøvesen')).toBeVisible();
+    await expect(page.locator('.st-k.midte')).toContainText('Jens Prøvesen');
   });
 });
 

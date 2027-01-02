@@ -41,7 +41,8 @@ export function TreeSearch(s: TreeSearchBundle) {
   return (
     <div style={{ marginBottom: 16 }}>
       {/* Søgefelt */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid #837a69' /* som base.css' felter */, borderRadius: 12, padding: '13px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 16px' }}>
+      <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid #837a69' /* som base.css' felter */, borderRadius: 12, padding: '10px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
         <SearchIcon size={19} />
         <input ref={inputRef} type="search" aria-label="Søg person" value={s.query} onChange={(e) => s.setQuery(e.target.value)} placeholder="Søg i slægten…" style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, color: T.ink, background: 'transparent', border: 'none', outline: 'none' }} />
         {s.showResults && (
@@ -53,14 +54,13 @@ export function TreeSearch(s: TreeSearchBundle) {
           </>
         )}
       </div>
+      {!s.showResults && (
+        <button type="button" onClick={() => s.setBrowsing(true)} style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: 0, cursor: 'pointer', padding: '8px 0', whiteSpace: 'nowrap' }}>Gennemse hele slægten ›</button>
+      )}
+      </div>
 
       {/* Fanerne Godser · Steder · Artikler er fjernet (webredesign fase 2): de var »kommer«-punkter.
           Søgning på tværs af typer bor på søgesiden (/soeg, fase 6b). */}
-      {!s.showResults && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, borderBottom: `1px solid ${T.line}` }}>
-          <button type="button" onClick={() => s.setBrowsing(true)} style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: 0, cursor: 'pointer', padding: '8px 0', whiteSpace: 'nowrap' }}>Gennemse hele slægten ›</button>
-        </div>
-      )}
 
       {/* Resultater (kun når der søges/gennemses) */}
       {s.showResults && (
