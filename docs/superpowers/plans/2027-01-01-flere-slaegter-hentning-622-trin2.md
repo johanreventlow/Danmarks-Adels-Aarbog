@@ -95,10 +95,21 @@ det **ikke**. Hver har sin test i opgaven i parentes.
 
 **Filer:** `tools/udsnit-622/maal_sider.mjs`, tal i denne plan.
 
-- [ ] Skriv et måleprogram, der som gæst åbner slægtens side og stamtræet for Reventlow og Ahlefeldt i prod, hver side i en ny browser, og skriver antal kald, hentet mængde, tid til siden er klar og antal svar med
+- [x] Skriv et måleprogram, der som gæst åbner slægtens side og stamtræet for Reventlow og Ahlefeldt i prod, hver side i en ny browser, og skriver antal kald, hentet mængde, tid til siden er klar og antal svar med
       `57014`. Ingen navne i udskriften. `--antal`, `--pause` og `--kun <side>`; standard er 3 åbninger pr. side med 2 s imellem.
-- [ ] Kør 100 åbninger af hver af de fire sider i roligt tempo, i bidder af højst et minut. Skriv tallene ind her. 30/12 var det 2 fejl af 24.
-- [ ] Commit: `test(web): mål slægtens side og stamtræet før udsnittene (#622)`
+- [x] Kør 100 åbninger af hver af de fire sider i roligt tempo, i bidder af højst et minut. Skriv tallene ind her. 30/12 var det 2 fejl af 24.
+- [x] Commit: `test(web): mål slægtens side og stamtræet før udsnittene (#622)`
+
+**Målt 1/1-2027** som gæst mod prod (main `488c2d70f`), 60 åbninger af hver side skiftevis over ca. 35 minutter. 60 og ikke 100, fordi en anden ændring i prod ventede, og afvisningerne var hyppige nok til at måle:
+
+| Side | Klar, median | 90 % | Aldrig klar | Åbninger med `57014` | Kald | Hentet |
+|---|---|---|---|---|---|---|
+| Reventlow | 3,6 s | 4,2 s | 2 | 3 | 32 | 235 kB |
+| Ahlefeldt | 4,0 s | 7,6 s | 6 | 18 | 27 | 229 kB |
+| Reventlow, stamtræ | 3,6 s | 4,7 s | 4 | 8 | 28 | 209 kB |
+| Ahlefeldt, stamtræ | 3,5 s | 4,2 s | 3 | 7 | 27 | 212 kB |
+
+I alt 36 af 240 åbninger (15 %) fik mindst ét kald afvist, og 15 (6 %) viste ikke siden inden for 20 sekunder. Afvisningerne kom i klumper: 1 i anden fjerdedel af målingen, 19 i tredje.
 
 ### Opgave 2: Udsnittet som model
 

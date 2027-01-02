@@ -443,3 +443,20 @@ test_that("objekt + person: både p_afbildet_person_id og p_objekt_type sendes",
   expect_equal(a$p_objekt_type, "estate")
   expect_equal(a$p_objekt_id, "196")
 })
+
+test_that("en importeret udgave: personer findes på postnøgle, ægtefæller via ankeret, og ukendt nøgle er usikker", {
+  ext <- data.frame(record_key = c("PX-I.1.0-U", "PX-I.2.0-1"), person_id = c("501", "502"))
+  m <- list(billeder = list(
+    billede('{"noegle":"a","side":9,"titel":"A","klasse":"egen","refs":["PX-I.1.0-U"]}'),
+    billede('{"noegle":"b","side":10,"titel":"B","klasse":"aegtefaelle","refs":[],
+              "aegtefaelle_anker":"PX-I.2.0-1","aegtefaelle_navn":"Emilia","aegtefaelle_aar":[1766,null]}'),
+    billede('{"noegle":"c","side":11,"titel":"C","klasse":"egen","refs":["PX-I.9.0-U"]}')))
+  plan <- byg_plan(m, ext, aeg_fix, tom_medier)
+  expect_equal(unlist(plan$person_ids), c("501", "9", NA))
+  expect_equal(plan$maa_publiceres, c(TRUE, TRUE, FALSE))
+})
+
+test_that("kildestedet: 2018-20 er standard, og en planche skriver sit sted selv", {
+  expect_equal(.kildested(list(side = 185L)), "2018-20, s. 185")
+  expect_equal(.kildested(list(side = 9L, udgave = "1948", kildested = "planche ved s. 7")), "1948, planche ved s. 7")
+})

@@ -40,11 +40,12 @@ type BuildGeoInput = {
   detaljer?: Record<string, string>; // Stedsdetaljer med faktum-id som nøgle.
   ejerskaber?: GeoEjerskab[];
   estateIdKanonisk?: (id: string) => string;
+  ejereKanMangle?: boolean; // persons er kun en del af registret (#622): en ejer uden for den gør godsets årstal ufuldstændige
   aeldreFamilier?: ReadonlySet<string>; // ældre udgavers vielser med en ren kanonisk familie for samme par (#731)
 };
 
 export function buildGeo(
-  { facts, estates, places, persons, unions, datoer, detaljer, ejerskaber = [], estateIdKanonisk = (id) => id, aeldreFamilier }: BuildGeoInput,
+  { facts, estates, places, persons, unions, datoer, detaljer, ejerskaber = [], estateIdKanonisk = (id) => id, ejereKanMangle = false, aeldreFamilier }: BuildGeoInput,
   // samme_som-collapse: fakta-subjekter kanoniseres, så et punkt for et foldet alias
   // havner på den kanoniske person. Default {} for bagudkompat i tests.
   canonicalIdById: Record<string, string> = {},
@@ -127,10 +128,10 @@ export function buildGeo(
 
   for (const e of ejerskaber) {
     const ejer = personById.get(cid(e.personId)); // samme_som: et alias' ejerskab tæller på den kanoniske ejer
-    if (!ejer) continue;
+    if (!ejer && !ejereKanMangle) continue;
     const punkt = byEstate[estateIdKanonisk(e.estateId)];
     if (!punkt) continue;
-    const spaend = ejerskabsSpaend(e, ejer);
+    const spaend = ejer && ejerskabsSpaend(e, ejer);
     if (spaend) punkt.aar.push(spaend);
     else punkt.aarUfuldstaendig = true;
   }

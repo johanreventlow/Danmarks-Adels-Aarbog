@@ -18,13 +18,16 @@ import type { MediaItem } from './data/media';
 import { andreNavne, EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt, slaegtensPersoner } from '@daa/core';
 import { besiddelsensSlaegter, personSlaegter, slaegtensGeo, standardSlaegtId, synligeVaaben, traeSlug } from './data/slaegter';
 import { SlaegterProvider, useSlaegtsliste } from './data/useSlaegter';
-import { byggAboutSections, fetchVaabenGalleri, fetchAbout, type AboutRaekker, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
+import { byggAboutSections, fetchVaabenGalleri, fetchAbout, type AboutRaekker, fetchBesiddelseSlaegter, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
 import { useVaabenData } from './data/useSlaegtsVaaben';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
 import { beholdViste, lavPersonDetaljeCache, naarSenere } from './data/personDetaljeCache';
 import { LANGSOMT_MS, hentMensRollenSlaasOp, useKreds } from './data/useKreds';
+import { udsnittetsModel } from './data/udsnitModel';
+import { useMig } from './data/useMig';
+import { useUdsnit } from './data/useUdsnit';
 import { hentSammeSomNaboer } from './data/sammeSomKanter';
 import { supabase } from './supabase';
 import type { AppModel, FamilieModel, Model } from './data/types';
@@ -63,6 +66,7 @@ const PresensView = lavSide(SIDER.praesens, (m) => m.default);
 const SoegView = lavSide(SIDER.soeg, (m) => m.SoegView);
 
 const INGEN_PERSONER: Model['persons'] = [];
+const INGEN_ESTATES: EstateItem[] = [];
 const EMPTY_CANONICAL_IDS: Record<string, string> = {};
 // Mode og URL-grammatik bor i ./data/nav (ren + unit-testet).
 
@@ -308,10 +312,6 @@ export default function Folgesvend() {
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[]>([]);
   const vaabenData = useVaabenData(mode === 'home' || mode === 'about' || mode === 'arms');
   const vaabenGrundlag = vaabenData?.grundlag;
-  const arms = useMemo<ArmsItem[] | null>(() => {
-    if (!vaabenData || (!slaegtsliste.klar && !slaegtsliste.fejl && vaabenData.grundlag.koblinger.length > 0)) return null; // er de koblet, ventes på slægtslisten
-    return synligeVaaben(vaabenData, slaegter, raaModel && standardSlaegtId(raaModel), mode === 'about' && slaegter.length > 1 ? slug : null);
-  }, [vaabenData, slaegter, slaegtsliste.klar, slaegtsliste.fejl, raaModel, mode, slug]);
   const [vaabenGalleri, setVaabenGalleri] = useState<{ grundlag: VaabenGrundlag; billeder: MediaItem[] } | null>(null);
   const [aboutRaekker, setAboutRaekker] = useState<AboutRaekker | null>(null);
   const [aboutFejl, setAboutFejl] = useState(false);
@@ -320,7 +320,10 @@ export default function Folgesvend() {
   const [estateOwners, setEstateOwners] = useState<{ status: 'henter' } | { status: 'fejl' } | { status: 'ok'; rel: EjerRelation[] }>({ status: 'henter' });
   const [ejereForsoeg, setEjereForsoeg] = useState(0);
   const [estatesFejl, setEstatesFejl] = useState(false);
+  const [estateSlaegter, setEstateSlaegter] = useState<ReadonlyMap<string, readonly string[]> | null>(null); // kun til et udsnit
   const [estateInfo, setEstateInfo] = useState<EstateInfo | null>(null);
+  const [estateSlaegterFejl, setEstateSlaegterFejl] = useState<string | null>(null); // den slægt, hvis side de ikke kunne hentes til; en anden prøver igen
+  const [udsnitsIder, setUdsnitsIder] = useState(EMPTY_CANONICAL_IDS);
   // Detaljen bærer id'et, den er hentet for: ved et personskift ville den forrige persons detalje ellers nå den nye
   // persons side i én render (effekten nulstiller først efter renderen) — fx hof-titler i statuslinjen.
   const [detailFor, setDetailFor] = useState<{ personId: string; data: SideDetalje } | null>(null);
@@ -344,24 +347,43 @@ export default function Folgesvend() {
   const slaegtNavne = useMemo(() => Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : []))), [slaegter]);
   const kunSynlige = useCallback(<M extends FamilieModel>(m: M): M =>
     medSynligeSlaegter(m, synlige ?? kunStandard(m), slaegtNavne), [synlige, slaegtNavne]);
+  // Slægtens side og kort viser kun slægtens udsnit (#622 punkt 1b); redaktøren og alle andre sider bruger hele registret. Det gør de også, når det
+  // allerede er hentet, når der kun er én slægt, og når slægtslisten fejlede, så der intet id er at spørge med.
+  const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
+  const udsnitsside = !ukendt && !sessionFejl && !erRedaktoer && !slaegtsliste.fejl && (parsed.mode === 'about' || parsed.mode === 'kort');
+  const slaegtskendt = slaegterKendt && !skifterBruger;
+  const udsnitAf = useUdsnit({
+    slaegtId: udsnitsside && slaegter.length > 1 ? sideSlaegt?.id ?? null : null, venter: udsnitsside && !slaegtskendt, harModel: raaModel !== null,
+    synlige: slaegter.map((s) => s.id).join(),
+  });
+  const udsnit = useMemo(() => udsnitAf.udsnit && kunSynlige(udsnitAf.udsnit), [udsnitAf.udsnit, kunSynlige]);
+  // Den model, siden slår op i. Et udsnit kan mangle andre slægters personer; derfor må kun det, der er skrevet til udsnit, læse herfra.
   const model = useMemo(() => raaModel && kunSynlige(raaModel), [raaModel, kunSynlige]);
+  const grundlag: Model | null = udsnit ? udsnittetsModel(udsnit) : model;
+  const standardId = grundlag && standardSlaegtId(grundlag);
+  const arms = useMemo<ArmsItem[] | null>(() => {
+    if (!vaabenData || (!slaegtsliste.klar && !slaegtsliste.fejl && vaabenData.grundlag.koblinger.length > 0)) return null; // er de koblet, ventes på slægtslisten
+    return synligeVaaben(vaabenData, slaegter, standardId, mode === 'about' && slaegter.length > 1 ? slug : null);
+  }, [vaabenData, slaegter, slaegtsliste.klar, slaegtsliste.fejl, standardId, mode, slug]);
   const kreds = useMemo(() => kredsen.kreds && kunSynlige(kredsen.kreds), [kredsen.kreds, kunSynlige]);
   const ramme = useMemo(() => kredsen.ramme && kunSynlige(kredsen.ramme), [kredsen.ramme, kunSynlige]);
   // Slægtens egne sider: kun dens personer, linjer, besiddelser og steder. Med én synlig slægt opdeles intet.
-  const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
   // slaegtPersoner: hvem slægtens stamtræ kan vise, også nær familie fra andre slægter. Listerne er slaegtModel.persons, kun slægtens egne og ægtefæller.
-  const slaegtPersoner = useMemo(() => (model && slaegter.length > 1
-    ? slaegter.map((slaegt) => ({ slaegt, personer: slaegtensPersoner(model, slaegt.id!) })) : null), [model, slaegter]);
-  const slaegtModel = model && slaegtPersoner && sideSlaegt?.id ? modelForSlaegt(model, sideSlaegt.id) : model;
+  // Af et udsnit kun den slægt, det er hentet for.
+  const slaegtPersoner = useMemo(() => (grundlag && slaegter.length > 1
+    ? slaegter.filter((s) => !udsnit || s === sideSlaegt).map((slaegt) => ({ slaegt, personer: slaegtensPersoner(grundlag, slaegt.id!) })) : null), [grundlag, udsnit, sideSlaegt, slaegter]);
+  const slaegtModel = grundlag && slaegtPersoner && sideSlaegt?.id ? modelForSlaegt(grundlag, sideSlaegt.id) : grundlag;
   const personerHer = slaegtPersoner?.find((s) => s.slaegt.slug === parsed.slaegt)?.personer ?? null;
-  const feedModel = useMemo(() => (slaegtModel && slaegtModel !== model ? kunModellensPersoner(slaegtModel) : slaegtModel), [slaegtModel, model]);
+  const feedModel = useMemo(() => (slaegtModel && slaegtModel !== grundlag ? kunModellensPersoner(slaegtModel) : slaegtModel), [slaegtModel, grundlag]);
   // »Prøv igen« under en lang ventetid. Et eget login eller logout, der hænger, kan ikke afbrydes, og så længe spærrer det: siden genindlæses.
-  const proevKredsIgen = tilstand !== 'venter' ? kredsen.proevIgen : skifterBruger ? () => window.location.reload() : proevSessionIgen;
+  const proevRollenIgen = skifterBruger ? () => window.location.reload() : proevSessionIgen;
+  const proevKredsIgen = tilstand !== 'venter' ? kredsen.proevIgen : proevRollenIgen;
+  const proevUdsnitIgen = udsnitAf.tilstand !== 'venter' ? udsnitAf.proevIgen : skifterBruger || !sessionKlar ? proevRollenIgen : slaegtsliste.proevIgen;
   // Det, siden viser: kredsen på en personside, ellers den fulde model. Kredsens person er adressens, uanset hvilken post der er linket til.
-  const sideModel = tilstand === 'fuld' ? model : kreds;
+  const sideModel = tilstand !== 'fuld' ? kreds : udsnit ?? model;
   const sideFokus = kreds ? kreds.fokusId : focusId;
   // Viser siden den fulde model (eller venter på den)? Kun da vises modellens egne fejl og beskeder.
-  const modelSynlig = !ukendt && !sessionFejl && tilstand === 'fuld';
+  const modelSynlig = !ukendt && !sessionFejl && tilstand === 'fuld' && udsnitAf.tilstand === 'fuld';
 
   // review 27 R2: udtrukket til en genkaldelig funktion, så fejlskærmens "Prøv igen"-knap
   // kan forsøge indlæsningen igen uden hard-reload (Supabase free-tier pauser efter 7 dages
@@ -419,7 +441,7 @@ export default function Folgesvend() {
   }, [startForsoeg]);
   // Alt, der er hentet for den tidligere læser, glemmes, før noget nyt hentes: model, kreds, gemte kredse, detaljer og svar på vej. Kaldes
   // direkte ved hvert sessionsskift; en effekt ville komme en render for sent. Kun setters og refs, så auth-lytterens første udgave dur.
-  const glemKreds = kredsen.glem;
+  const glemKreds = kredsen.glem, glemUdsnit = udsnitAf.glem;
   const glemAlt = useCallback((bruger: string | null | undefined) => {
     dataBrugerRef.current = bruger;
     loadGenRef.current++;
@@ -432,10 +454,14 @@ export default function Folgesvend() {
     setModel(null);
     setModelGlemt((n) => n + 1);
     glemKreds();
+    glemUdsnit();
     detaljeCache.ryd();
     setDetailFor(null);
     setEstateInfo(null);
-  }, [glemKreds, detaljeCache]);
+    setEstateSlaegter(null);
+    setEstateSlaegterFejl(null);
+    setUdsnitsIder(EMPTY_CANONICAL_IDS);
+  }, [glemKreds, glemUdsnit, detaljeCache]);
   // Henter modellen igen, mens den viste side bliver stående (#444 §3). Kun en komplet model tages i brug; er den
   // stadig ufuldstændig, eller fejler hentningen, beholdes den viste. Generationstælleren kasserer svaret ved log ind/ud.
   const hentIgen = () => {
@@ -456,7 +482,8 @@ export default function Folgesvend() {
   // useBookmarks' re-normaliserings-useEffect til at genkøre unødigt ved hvert tastetryk.
   const canon = useCallback((id: string) => sideModel?.canonicalIdById?.[id] ?? id, [sideModel?.canonicalIdById]);
   // »Mig« er sjældent i kredsen, og et gemt id kan være en kopi: altid den fulde models id.
-  const meCanon = meId ? model?.canonicalIdById?.[meId] ?? meId : null;
+  const mig = useMig(meId, grundlag, !!udsnit, session?.userId ?? null);
+  const meCanon = meId ? mig?.id ?? grundlag?.canonicalIdById?.[meId] ?? meId : null;
   // Startkæden: stamtræets seneste fokus → mig → slægtens stamfader; kanoniske id'er, kun personer i modellen.
   const traeStart = (m: Model): string | null => {
     const tf = traeFokusRef.current;
@@ -468,7 +495,10 @@ export default function Folgesvend() {
   traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
-  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? EMPTY_CANONICAL_IDS);
+  // Et bogmærke kan ligge på en af personens andre poster. Id'erne fra de besøgte slægters udsnit samles, så bogmærkerne ikke hentes igen ved hver side.
+  const nyeIder = udsnit?.canonicalIdById;
+  if (nyeIder && Object.keys(nyeIder).some((id) => udsnitsIder[id] !== nyeIder[id])) setUdsnitsIder({ ...udsnitsIder, ...nyeIder });
+  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? udsnitsIder);
   const saveOrPrompt = useCallback(
     (id: string) => { if (bookmarks.canSave) bookmarks.toggle(id); else setLoginOpen(true); },
     [bookmarks],
@@ -505,6 +535,17 @@ export default function Folgesvend() {
     fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods); setEstates(d.estates); })
       .catch(() => { estatesHentesRef.current = false; setEstates([]); setEstatesFejl(true); });
   }, [viserEstates, estates, estatesFejl]);
+  const slaegterneFejlede = udsnit !== null && !estateSlaegter && estateSlaegterFejl === slug;
+  const manglerEstateSlaegter = udsnit !== null && !estateSlaegter && !slaegterneFejlede;
+  useEffect(() => {
+    if (!manglerEstateSlaegter) return;
+    let aktiv = true; // et svar til den forrige læser bruges ikke: ved et skift af login er udsnittet væk et øjeblik
+    fetchBesiddelseSlaegter().then(
+      (s) => { if (aktiv) setEstateSlaegter(s); },
+      (e) => { if (!aktiv) return; console.warn('[besiddelser] slægterne kunne ikke hentes:', e); setEstateSlaegterFejl(slug); },
+    );
+    return () => { aktiv = false; };
+  }, [manglerEstateSlaegter, slug]);
   // Et link til et sammenlagt gods (/besiddelse/405) ender på det gods, det blev lagt ind i — som alias-personer (replace).
   useEffect(() => {
     if (mode !== 'estates' || !estateId) return;
@@ -524,9 +565,9 @@ export default function Folgesvend() {
   }, [mode, vaabenGrundlag, vaabenGalleri]);
   useEffect(() => { if (mode === 'about' && !aboutRaekker && !aboutFejl) fetchAbout().then(setAboutRaekker).catch(() => setAboutFejl(true)); }, [mode, aboutRaekker, aboutFejl]);
   // Slægtens egne tekster; id'et kommer fra listen, før den fra modellen. Kendes det ikke endnu, er indledningen stadig på vej.
-  const aboutId = sideSlaegt?.id ?? (model && standardSlaegtId(model)) ?? null;
+  const aboutId = sideSlaegt?.id ?? standardId ?? null;
   // Hverken listen eller modellen siger, hvilken slægt siden er: en fejl med »Prøv igen«, aldrig alle slægters tekster.
-  const aboutUkendt = aboutId === null && slaegtsliste.fejl && model !== null;
+  const aboutUkendt = aboutId === null && slaegtsliste.fejl && grundlag !== null;
   const about = useMemo<AboutSection[] | null>(() => (aboutRaekker && aboutId !== null ? byggAboutSections(aboutRaekker.rows, aboutRaekker.lineageRows, aboutId) : null), [aboutRaekker, aboutId]);
   // Gods-detalje-fetches (review 15 M3): cancelled-guard så en sen resolver for gods A ikke
   // permanent overskriver gods B's data, når man skifter gods hurtigt.
@@ -544,19 +585,31 @@ export default function Folgesvend() {
     return () => { cancelled = true; };
   }, [estateId, modelKlar, canonicalIdById, ejereForsoeg]);
   // Antal ejere pr. besiddelse talt mod modellen (samme person i flere udgaver er én ejer; skjulte tælles ikke).
-  const estatesVist = useMemo(() => (estates && model
-    ? estates.map((e) => (e.ejerIds ? { ...e, ownerCount: antalEjere(e.ejerIds, model) } : e)) : estates), [estates, model]);
+  // Et udsnit har måske ikke alle ejere: så siges intet antal, og slægten er databasens svar. Uden det svar vises ingen besiddelser.
+  const estatesVist = useMemo(() => {
+    if (!estates || !grundlag) return udsnitsside ? null : estates;
+    const taelt = (e: EstateItem) => (e.ejerIds ? { ...e, ownerCount: antalEjere(e.ejerIds, grundlag) } : e);
+    if (!udsnit) return estates.map(taelt);
+    if (!estateSlaegter) return slaegterneFejlede ? INGEN_ESTATES : null;
+    const ukendte = estates.filter((e) => !estateSlaegter.has(e.id));
+    if (ukendte.length) console.warn('[besiddelser] slægten er ikke i svaret for', ukendte.length);
+    const kendt = (id: string) => !!grundlag.byId[grundlag.canonicalIdById?.[id] ?? id];
+    return estates.flatMap((e) => {
+      const slaegtIder = estateSlaegter.get(e.id);
+      return slaegtIder ? [{ ...taelt(e), slaegtIder, ...((e.ejerIds ?? []).every(kendt) ? {} : { ownerCount: 0 }) }] : [];
+    });
+  }, [estates, grundlag, udsnit, udsnitsside, estateSlaegter, slaegterneFejlede]);
   // Slægtens egne besiddelser (gennem ejerne); de ukoblede bliver hos standardslægten.
-  const estatesHer = useMemo(() => (estatesVist && model && slaegtPersoner && sideSlaegt
-    ? estatesVist.filter((e) => besiddelsensSlaegter(e, model, slaegter).some((s) => s.slug === sideSlaegt.slug)) : estatesVist), [estatesVist, model, slaegtPersoner, slaegter, sideSlaegt]);
+  const estatesHer = useMemo(() => (estatesVist && grundlag && slaegtPersoner && sideSlaegt
+    ? estatesVist.filter((e) => besiddelsensSlaegter(e, grundlag, slaegter).some((s) => s.slug === sideSlaegt.slug)) : estatesVist), [estatesVist, grundlag, slaegtPersoner, slaegter, sideSlaegt]);
   const denneBesiddelse = estateId ? estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null : null;
   const besiddelsensSlaegt = denneBesiddelse && model && slaegtPersoner ? besiddelsensSlaegter(denneBesiddelse, model, slaegter)[0] : null;
   const besiddelsesSlug = besiddelsensSlaegt?.slug ?? slug;
   const geoHer = useMemo(() => {
-    const geo = model?.geo;
+    const geo = grundlag?.geo;
     if (!geo || geo === EMPTY_GEO || !personerHer || !slaegtModel) return geo;
     return estatesHer || estatesFejl ? slaegtensGeo(geo, new Set(slaegtModel.persons.map((p) => p.id)), new Set((estatesHer ?? []).map((e) => e.id))) : EMPTY_GEO; // besiddelserne er på vej
-  }, [model?.geo, personerHer, slaegtModel, estatesHer, estatesFejl]);
+  }, [grundlag?.geo, personerHer, slaegtModel, estatesHer, estatesFejl]);
   const kortModel = useMemo(() => (slaegtModel && geoHer && geoHer !== slaegtModel.geo ? { ...slaegtModel, geo: geoHer } : slaegtModel), [slaegtModel, geoHer]);
   const ejere: EjereTilstand = useMemo(() => (estateOwners.status !== 'ok' ? estateOwners
     : model ? { status: 'ok', raekke: byggEjerraekke(estateOwners.rel, model) } : { status: 'henter' }), [estateOwners, model]);
@@ -667,9 +720,9 @@ export default function Folgesvend() {
   const loggetInd = !!session;
   useEffect(() => {
     // Det hentede og ikke det viste: en slægt, der endnu ikke er bekræftet, er grunden til at spørge.
-    const lag = (kredsen.kreds ?? raaModel)?.lineage;
+    const lag = (kredsen.kreds ?? udsnitAf.udsnit ?? raaModel)?.lineage;
     if (sidenVist && lag && Object.keys({ ...lag.byPerson, ...lag.udenLinje }).length > 0) setPersonensSlaegt(true);
-  }, [sidenVist, kredsen.kreds, raaModel]);
+  }, [sidenVist, kredsen.kreds, udsnitAf.udsnit, raaModel]);
   useEffect(() => {
     if (!sidenVist || !sessionKlar) return;
     return naarLedig(() => {
@@ -787,7 +840,7 @@ export default function Folgesvend() {
     if (m === 'estates') setEstateId(null);
     // Det gemte fokus kan være en person, man ikke kan se lige nu (#532); så /stamtrae uden fokus, og startkæden vælger.
     const tf = traeFokusRef.current;
-    const synligt = tf && model?.byId[canon(tf)] && (!slaegtPersoner || slaegtPersoner.find((s) => s.slaegt.slug === tilSlaegt)?.personer.has(canon(tf))) ? tf : null;
+    const synligt = tf && grundlag?.byId[canon(tf)] && (!slaegtPersoner || slaegtPersoner.find((s) => s.slaegt.slug === tilSlaegt)?.personer.has(canon(tf))) ? tf : null;
     navigate(m === 'tree' && synligt ? stamtraePath(tilSlaegt, synligt) : pathForMode(m, tilSlaegt));
   };
   const backName = prevFocusId && model ? (model.byId[prevFocusId]?.name ?? null) : null;
@@ -915,7 +968,7 @@ export default function Folgesvend() {
   const [geoLandet] = useState(() => new WeakSet<AppModel['loadGeo']>());
   const [geoFor, setGeoFor] = useState<AppModel['loadGeo'] | null>(null);
   const geoHoererTil = !kreds || geoFor === kreds.loadGeo;
-  const saetKredsGeo = kredsen.saetGeo;
+  const saetKredsGeo = kredsen.saetGeo, saetUdsnitGeo = udsnitAf.saetGeo;
   useEffect(() => {
     const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
     if (!needsGeo || !sideModel || geoHentetForRef.current === sideModel.loadGeo || geoLandet.has(sideModel.loadGeo)) return;
@@ -934,6 +987,7 @@ export default function Folgesvend() {
         if (!fejl) geoLandet.add(loadGeo);
         setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m));
         saetKredsGeo(loadGeo, geo);
+        saetUdsnitGeo(loadGeo, geo);
         if (hent === geoHentRef.current) { setGeoFejl(fejl); geoFejletRef.current = fejl; }
       })
       .catch((e) => {
@@ -941,7 +995,7 @@ export default function Folgesvend() {
         if (hent === geoHentRef.current) { setGeoFejl(true); geoFejletRef.current = true; }
       })
       .finally(() => { if (hent === geoHentRef.current) setGeoLoading(false); });
-  }, [mode, sideModel, estateId, geoOensket, geoForsoeg, geoLandet, saetKredsGeo]);
+  }, [mode, sideModel, estateId, geoOensket, geoForsoeg, geoLandet, saetKredsGeo, saetUdsnitGeo]);
 
   // Modellen hentes igen, når brugeren logger ind eller ud: RLS afgør, hvilke personer (levende)
   // den rummer, og ellers ville fx præsensmurens »Log ind« føre en redaktør til en liste uden
@@ -1001,13 +1055,14 @@ export default function Folgesvend() {
   const titelA = relA ? model?.byId[relA]?.name ?? null : null;
   const titelB = relB ? model?.byId[relB]?.name ?? null : null;
   const titelBesiddelse = denneBesiddelse?.navn ?? null;
+  const udsnitFejl = udsnitAf.tilstand === 'fejl';
   useEffect(() => {
-    document.title = err && modelSynlig ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
+    document.title = (err && modelSynlig) || udsnitFejl ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
       q: soegFiltreNu.q, besiddelseNavn: titelBesiddelse });
     // Ryd op, når læsersiden forlades (fx til /redaktion, der ikke sætter sin egen titel), så fanen ikke beholder
     // læsersidens personnavn (#356). Ved et skift inden for siden sætter næste effekt straks den nye titel.
     return () => { document.title = VAERK; };
-  }, [err, modelSynlig, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
+  }, [err, modelSynlig, udsnitFejl, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
 
   if (sessionFejl) {
     // »Prøv igen« genindlæser ved 'login': klienten husker et mislykket forsøg i et minut og ville svare det samme uden at spørge.
@@ -1025,13 +1080,23 @@ export default function Folgesvend() {
       </main>
     );
   }
-  if (err && modelSynlig) {
+  if (udsnitAf.genindlaes && udsnitFejl) {
+    return (
+      <main style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <Tilstand fejl etiket="Kunne ikke hente" helSide titel="Siden kunne ikke hentes"
+          handlinger={<button type="button" onClick={() => window.location.reload()} style={tilstandPrimaer}>Genindlæs siden</button>}>
+          Forbindelsen svigtede, eller Aarbogen er blevet fornyet, mens siden var åben.
+        </Tilstand>
+      </main>
+    );
+  }
+  if ((err && modelSynlig) || udsnitFejl) {
     return (
       <main style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         {/* Vi kender ikke årsagen her: dvale efter en uges stilstand er den hyppigste, men en
             rigtig fejl ser ens ud for læseren. Teksten gætter derfor ikke; fejlen står i konsollen. */}
         <Tilstand fejl etiket="Kunne ikke hente" helSide titel="Aarbogen svarer ikke lige nu"
-          handlinger={<button type="button" onClick={loadData} style={tilstandPrimaer}>Prøv igen</button>}>
+          handlinger={<button type="button" onClick={udsnitFejl ? udsnitAf.proevIgen : loadData} style={tilstandPrimaer}>Prøv igen</button>}>
           Har der ikke været besøg et stykke tid, tager det et øjeblik at åbne arkivet, så prøv igen om et halvt minut. Hjælper det ikke, er fejlen hos os.
         </Tilstand>
       </main>
@@ -1076,12 +1141,15 @@ export default function Folgesvend() {
         onSlaegtskab={() => goToMode('relate')} onMinSide={() => goToMode('minSide')} onForside={() => goToMode('home')}
         loggetInd={!!session} onLogin={() => setLoginOpen(true)} onLogout={() => { void doLogout(); }}
         visRedaktion={session?.role === 'redaktion'} sti={loc.path + loc.search}
-        ekstra={meCanon && model?.byId[meCanon] ? (
-          <Link href={personPath(meCanon)} onNavigate={() => visPerson(meCanon)} title="Din plads i slægten" aria-label="Din plads i slægten" style={{ width: smal ? 44 : 38, height: smal ? 44 : 38, borderRadius: '50%', background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux, flex: 'none', textDecoration: 'none' }}>{initials(model.byId[meCanon].name)}</Link>
+        ekstra={mig && meCanon ? (
+          <Link href={personPath(meCanon)} onNavigate={() => visPerson(meCanon)} title="Din plads i slægten" aria-label="Din plads i slægten" style={{ width: smal ? 44 : 38, height: smal ? 44 : 38, borderRadius: '50%', background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux, flex: 'none', textDecoration: 'none' }}>{initials(mig.navn)}</Link>
         ) : null}
       />
 
       {langsomt && !model && modelSynlig && <LangsomBesked onProevIgen={proevModelIgen} />}
+      {udsnitAf.langsomt && <LangsomBesked onProevIgen={proevUdsnitIgen} />}
+      {udsnit && (udsnit.ufuldstaendig || slaegterneFejlede) && <UfuldstaendigBesked henter={udsnitAf.henterIgen}
+        onProevIgen={() => { setEstateSlaegterFejl(null); if (udsnit.ufuldstaendig) udsnitAf.hentIgen(); }} />}
       {kredsen.langsomt && <LangsomBesked onProevIgen={proevKredsIgen} />}
       {model?.ufuldstaendig && modelSynlig && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
 
@@ -1129,7 +1197,7 @@ export default function Folgesvend() {
               besiddelserHref={pathForMode('estates', besiddelsesSlug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', besiddelsesSlug)); }}
               slaegtensKortHref={pathForMode('kort', besiddelsesSlug)} onSlaegtensKort={() => goToMode('kort', besiddelsesSlug)} />
             : mode === 'arms' ? <SlaegtensArmsView slaegt={sideSlaegt ?? SLAEGTER[0]} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
-            : mode === 'about' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl || aboutUkendt} onProevAboutIgen={() => { setAboutFejl(false); if (aboutUkendt) slaegtsliste.proevIgen(); }} estateCount={estatesFejl ? null : estatesHer?.length ?? null} onPick={visPerson}
+            : mode === 'about' && udsnitAf.tilstand !== 'findesIkke' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl || aboutUkendt} onProevAboutIgen={() => { setAboutFejl(false); if (aboutUkendt) slaegtsliste.proevIgen(); }} estateCount={estatesFejl || slaegterneFejlede ? null : estatesHer?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesHer, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,
                   bookmarkOwnerId: session?.userId ?? null, hasBookmark: bookmarks.has, onSaveBookmark: saveOrPrompt,
@@ -1139,7 +1207,7 @@ export default function Folgesvend() {
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>)
             : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
-            : mode === 'kort' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
+            : mode === 'kort' && udsnitAf.tilstand !== 'findesIkke' ? <OverviewMapView key={slug} slaegtNavn={sideSlaegt?.navn} model={kortModel} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' && sideSlaegt && model && !harPraesens(sideSlaegt) ? (
               <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                 <Tilstand helSide etiket="Findes ikke" titel="Slægten har ingen præsensliste"
@@ -1158,7 +1226,7 @@ export default function Folgesvend() {
                 {slaegtsliste.fejl ? <KortFejl tekst="Slægterne kunne ikke hentes." onProevIgen={slaegtsliste.proevIgen} /> : 'Henter …'}
               </div>
             )
-            : erUkendt(mode) ? (
+            : erUkendt(mode) || udsnitAf.tilstand === 'findesIkke' ? (
               <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                 <Tilstand helSide etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke her'}
                   handlinger={<Link href="/" onNavigate={() => goToMode('home')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>

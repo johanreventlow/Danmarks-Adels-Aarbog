@@ -113,7 +113,7 @@ test('slægtsnavn og fødenavn vises, og bogstavet er slægtsnavnets', async () 
 describe('samme person i to udgaver (review 40)', () => {
   const nr = (sourceId: string, n: number) => [{ sourceId, linje: 'V', nr: n, nrLabel: null }];
   const vaelger = async () => {
-    fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+    fireEvent.click(await screen.findByText('+ Opret et nyt forhold'));
     const felt = screen.getAllByPlaceholderText('Søg…').at(-1)!;
     return (q: string) => fireEvent.change(felt, { target: { value: q } });
   };

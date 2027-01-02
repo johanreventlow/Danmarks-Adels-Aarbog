@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§142 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§143 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,17 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 143. Et forhold kan fjernes, og et våben kan oprettes (`redaktion-knapper`) — DDL i prod (2027-01-01)
+
+Redaktionens knapper »Fjern forholdet« og »+ Nyt våben« har fået deres funktioner (#552, #555). Ingen rækker, tabeller eller politikker blev ændret.
+
+- **Lagt på 2027-01-01 af projektejeren** med `tools/redaktion-knapper-ddl/koer-blok.zsh` (PR #1032, merge-commit `5eff8f63`). Blokkens SHA-256 begynder med `e027923f86d9`.
+- **Nyt:** `red_slet_familie` og `red_opret_vaaben`, kun for redaktører, og to rækker i `private.historik_handling_regel()`. Begge handlinger kan fortrydes.
+- **Vagt på våben:** et våben, som noget peger på, kan ikke slettes, heller ikke ved at fortryde oprettelsen (`VAABEN_I_BRUG`, triggeren `trg_vaaben_slet_i_brug`).
+- **Bogens forhold kan ikke fjernes,** kun dem, der er oprettet i Redaktionen ([beslutning](decisions.md)).
+- **Ikke skrevet ned:** udskriften fra kørslen er ikke gemt her, så låsetid, kontroltal og sikkerhedskopiens navn mangler.
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2027-01-01-redaktion-knapper-ddl.md)). Hjemmesiden skal rulles tilbage først. Ingen data går tabt.
 
 ## 142. 87 øvrige oplysninger om Walstorp, Muggele og Revenfeld (7b L2) — data i prod (2027-01-01)
 

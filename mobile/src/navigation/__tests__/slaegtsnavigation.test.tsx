@@ -2748,6 +2748,35 @@ describe('flere slægter (opdigtede)', () => {
     expect(view.getByRole('link', { name: 'Slægten Ask' })).toBeOnTheScreen();
   }, 30_000);
 
+  test('»Søg i Ask« vælger slægten i søgningen; den kan tages af igen, og linket virker også anden gang', async () => {
+    saet('historical', 'medlem');
+    const view = await vis('/slaegt/ask');
+    for (let gang = 0; gang < 2; gang++) {
+      await act(async () => fireEvent.press(view.getByRole('link', { name: 'Søg i Ask ›' })));
+      expect(view.getPathname()).toBe('/soeg');
+      expect(view.getByText('1 person')).toBeOnTheScreen();
+      expect(view.getByText('Bertel Eksempelsen')).toBeOnTheScreen();
+      await act(async () => fireEvent.press(view.getByRole('button', { name: 'Fjern Ask' })));
+      expect(view.queryByRole('button', { name: 'Fjern Ask' })).toBeNull();
+      await act(async () => router.push('/slaegt/ask'));
+    }
+  }, 30_000);
+
+  test('søgningen: slægten står øverst, og linjerne kan først vælges, når netop én slægt er valgt', async () => {
+    saet('historical', 'medlem');
+    const view = await vis('/soeg?q=Reventlow');
+    expect(view.getByText(/^1 slægt/)).toBeOnTheScreen();
+    await act(async () => fireEvent.press(view.getByRole('button', { name: /^Afgræns/ })));
+    expect(view.queryByRole('button', { name: 'Den gamle linje' })).toBeNull();
+    await act(async () => fireEvent.press(view.getByRole('button', { name: 'Reventlow' })));
+    expect(view.getByRole('button', { name: 'Den gamle linje' })).toBeOnTheScreen();
+    await act(async () => fireEvent.press(view.getByRole('button', { name: 'Ask' })));
+    expect(view.queryByRole('button', { name: 'Den gamle linje' })).toBeNull();
+    await act(async () => fireEvent.press(view.getByRole('button', { name: 'Alle slægter' })));
+    await act(async () => fireEvent.press(view.getByRole('link', { name: 'Reventlow' })));
+    expect(view.getPathname()).toBe('/slaegt/reventlow');
+  }, 30_000);
+
   test.each([['uden linje', true], ['uden feltet (ældre database eller kopi)', false]])('et medlem af slægten %s: navn og våben på personen, og personen på slægtens side', async (_navn, medFelt) => {
     const slaegter = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'historical' }];
     const aux = buildAux({

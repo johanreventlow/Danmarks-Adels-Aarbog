@@ -263,14 +263,41 @@ test('udgivet, ældre database uden feltet: personerne uden linje står som før
   await expect(page.getByText(/^Slægten /)).toHaveCount(0);
 });
 
-test('udgivet: søgningen deler linjerne efter slægt og siger slægten ved hvert fund', async ({ page }) => {
+test('udgivet: søgningen kan afgrænses til en slægt og dens linje og siger slægten ved hvert fund', async ({ page }, info) => {
   await mock(page, 'historical');
   await page.goto('/soeg?q=Eksempel');
   await expect(page.getByRole('button', { name: 'Alle slægter' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('group', { name: 'Reventlow' }).getByRole('button', { name: 'Den gamle linje' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Den gamle linje' })).toHaveCount(0); // først når én slægt er valgt
   await expect(page.getByRole('link', { name: /Asger Eksempel/ })).toContainText('Ask');
   await expect(page.getByRole('link', { name: /Otto Eksempel/ })).toContainText('Reventlow · Den gamle linje');
   await expect(page.locator('main')).not.toContainText(/Reventlow · Reventlow|Ask · Ask/);
+  const valg = page.getByRole('group', { name: 'Slægt' });
+  await valg.getByRole('button', { name: 'Ask' }).click();
+  await expect(page.getByRole('status')).toHaveText('2 personer');
+  await valg.getByRole('button', { name: 'Reventlow' }).click();
+  await expect(page).toHaveURL(/slaegt=ask,reventlow/);
+  await valg.getByRole('button', { name: 'Ask' }).click();
+  await page.getByRole('button', { name: 'Den gamle linje' }).click();
+  await expect(page.getByRole('status')).toHaveText('1 person');
+  await page.reload(); // valget står i adressen
+  await expect(page.getByRole('button', { name: 'Den gamle linje' })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('afgraenset.png') });
+});
+
+test('udgivet: slægten er selv et fund, og »Søg i Ask« finder de samme personer, som dens forside tæller', async ({ page }, info) => {
+  await mock(page, 'historical');
+  await page.goto('/soeg?q=ask');
+  const fund = page.getByRole('region', { name: 'Resultater' }).getByRole('link', { name: 'Ask', exact: true });
+  await expect(fund).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('slaegt-som-fund.png') });
+  await fund.click();
+  await expect(page.getByText(/^4 personer · /)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('link', { name: 'Søg i Ask' }).click();
+  await expect(page.getByRole('status')).toHaveText('4 personer');
+  await expect(page.getByRole('link', { name: /Berta Prøvesen/ })).toBeVisible(); // ægtefællen uden slægt
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('group', { name: 'Valgte slægter' }).getByRole('button', { name: 'Ask' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('telefon.png') });
 });
 
 for (const listen of ['tom', 'fejl'] as const) {

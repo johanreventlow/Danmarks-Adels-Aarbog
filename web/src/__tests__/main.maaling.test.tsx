@@ -8,7 +8,7 @@ const maaling = vi.hoisted(() => ({ startMaaling: vi.fn(), stopMaaling: vi.fn() 
 vi.mock('../maaling', () => maaling);
 vi.mock('../Folgesvend', () => ({ default: () => <p>læsersiden</p> }));
 vi.mock('../Redaktion', () => ({ default: () => <p>redaktionen</p> }));
-vi.mock('../data/forside/klient', () => ({ forhaandsHentForsideData: vi.fn() }));
+vi.mock('../data/forside/forhaand', () => ({ forhaandsHentForsideData: vi.fn() }));
 
 const aabn = async (sti: string) => {
   window.history.replaceState({}, '', sti);

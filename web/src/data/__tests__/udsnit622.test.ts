@@ -4,10 +4,15 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   besiddelsensSlaegter, computeRelationship, coordinateRowToExtId, erBesiddelse, evidensRaekker, ingenForbindelseTekst, medSynligeSlaegter, modelForSlaegt,
-  slaegtskabsKontekst, visesUnder, type LaeserSlaegt,
+  slaegtensGeo, slaegtskabsKontekst, visesUnder, type LaeserSlaegt,
 } from '@daa/core';
-import { describe, expect, it } from 'vitest';
+import { attrapBase } from '@daa/core/test/attrapBase';
+import { describe, expect, it, vi } from 'vitest';
+const base = vi.hoisted(() => ({ supabase: {} as Record<string, unknown> }));
+vi.mock('../../supabase', () => base);
 import { bygModel } from '../bygModel';
+import { hentSlaegtGeo } from '../slaegtGeo';
+import { bygUdsnit, slaegtsModel, type UdsnitRaekker } from '../udsnit';
 import type { Model } from '../types';
 import type { FuldRaekker } from './facitKreds';
 
@@ -32,11 +37,12 @@ const spoerg = (navn: string) => { const i = fil.opslag[navn]; return i == null 
 const synlige = new Set(fil.slaegter.map((s) => String(s.id)));
 const slaegtNavne = Object.fromEntries(fil.slaegter.map((s) => [String(s.id), s.navn]));
 // Som loadModel og Folgesvend: de små fælles tabeller hentes altid helt, og linjer i slægter, gæsten ikke ser, tages ud.
-const byg = (r: Raekker): Model => medSynligeSlaegter(bygModel({
+const bygAlt = (r: Raekker) => bygModel({
   persons: r.personer, members: r.familiemedlemmer, extIds: r.koordinater.map(coordinateRowToExtId), lineageRows: fuld.linjer, schemes: fuld.skemaer,
   schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder,
   ...evidensRaekker(r), foraeldreUkendt: hele.foraeldreUkendt(r), udenLinje: r.slaegter_uden_linje,
-}, { collapse: true }).model, synlige, slaegtNavne);
+}, { collapse: true });
+const byg = (r: Raekker): Model => medSynligeSlaegter(bygAlt(r).model, synlige, slaegtNavne);
 const hele = {
   foraeldreUkendt: ({ foraeldre_ukendt: f }: Raekker) => ({ facts: f.fakta, conclusions: f.konklusioner, assertions: f.paastande, citations: f.henvisninger }),
 };
@@ -106,6 +112,74 @@ describe('slægtsudsnittet', () => {
     expect(b.persons.length).toBeGreaterThan(0);
     expect(a.persons.map((p) => p.id)).toEqual(b.persons.map((p) => p.id));
     expect([a.lineage!.list, a.slaegtsnavn]).toEqual([b.lineage!.list, b.slaegtsnavn]);
+  });
+});
+
+// Klientens egen vej fra svaret til siden (udsnit.ts) mod den, hele registret går.
+describe('udsnittet, som slægtens sider bruger det', () => {
+  const faelles = { lineageRows: fuld.linjer, schemes: fuld.skemaer, schemeEntries: fuld.skemaindgange, schemeMappings: fuld.skemalinjer, sources: fuld.kilder };
+  const sider = udsnit.filter((s) => s.navn.startsWith('slægt ') && s.slaegter.length === 1).map((s) => {
+    const raa = bygUdsnit({ ...s.raekker, version: 1, slaegter: s.slaegter, kant: [...s.kant] } as unknown as UdsnitRaekker, faelles);
+    return { ...s, slaegt: s.slaegter[0], raa, u: medSynligeSlaegter(raa, synlige, slaegtNavne) };
+  });
+  const laeser: LaeserSlaegt[] = [{ slug: 'reventlow', navn: 'Standard' }, ...fil.slaegter.map((s) => ({ id: String(s.id), slug: `s${s.id}`, navn: s.navn }))];
+  const godser = fil.godser.map((id) => ({
+    id, ejerIds: fil.ejere.filter((e) => e.estate_id === id && erBesiddelse(e.rolle)).map((e) => String(e.person_id)),
+    slaegtIder: fil.besiddelser.find((b) => b.estate_id === id)!.slaegter.map(String),
+  }));
+  const hos = (e: { ejerIds: string[]; slaegtIder?: string[] }, m: Parameters<typeof besiddelsensSlaegter>[1]) => besiddelsensSlaegter(e, m, laeser).map((s) => s.slug).sort();
+
+  it('testdata har mindst tre slægter med hver sin kant', () => {
+    expect(sider.length).toBeGreaterThanOrEqual(3);
+    expect(sider.filter((s) => s.u.ikkeHeltHentet.size > 0).length).toBeGreaterThanOrEqual(2);
+  });
+  it.each(sider)('$navn: samme personer i samme orden, linjer og slægtsnavn som modelForSlaegt af hele registret', ({ u, slaegt }) => {
+    const a = slaegtsModel(u, slaegt), b = modelForSlaegt(model, slaegt);
+    expect(a.persons.map((p) => p.id)).toEqual(b.persons.map((p) => p.id));
+    expect([a.lineage!.list, a.slaegtsnavn]).toEqual([b.lineage!.list, b.slaegtsnavn]);
+  });
+  it.each(sider)('$navn: kanten er netop dem, der kun har poster på den, og ingen af slægtens egne', ({ u, raekker, kant, slaegt }) => {
+    const iKernen = new Set(ider(raekker).filter((id) => !kant.has(id)).map((id) => kanon(model, id)));
+    expect([...u.ikkeHeltHentet].sort()).toEqual(u.personerIUdsnit.map((p) => p.id).filter((id) => !iKernen.has(id)).sort());
+    expect(slaegtsModel(u, slaegt).persons.filter((p) => u.ikkeHeltHentet.has(p.id))).toEqual([]);
+  });
+  it.each(sider)('$navn: hver besiddelse står hos de samme slægter som med hele registret', ({ u }) => {
+    for (const { id, ejerIds, slaegtIder } of godser) expect(hos({ ejerIds, slaegtIder }, u), String(id)).toEqual(hos({ ejerIds }, model));
+  });
+
+  // Steder, fakta og ejerperioder er opdigtede: hver person født i samme by, hver familie viet der, hvert gods i byen.
+  it('kortet: samme punkter; mangler en ejer i udsnittet, siger godset, at dets årstal ikke er hele', async () => {
+    const familier = [...new Set(fuld.familiemedlemmer.map((m) => m.family_id))];
+    const fakta = [...alle.map((id) => ['person', id, 'fødsel']), ...familier.map((id) => ['family', id, 'vielse'])]
+      .map(([subjekt_type, subjekt_id, faktatype], i) => ({ id: i + 1, subjekt_type, subjekt_id, faktatype, sted_id: 1 }));
+    // Et gods med en ejer fra hver sin slægt, som den anden slægts udsnit ikke har.
+    const [x, y] = sider.slice(0, 2).map(({ u }, i) => u.personerIUdsnit.find((p) => !sider[1 - i].u.byId[p.id])!.id);
+    const faelles = { id: 999, ejerIds: [x, y], slaegtIder: [sider[0].slaegt, sider[1].slaegt] }, alleGodser = [...godser, faelles];
+    const ejere = [...fil.ejere, ...[x, y].map((id) => ({ estate_id: 999, person_id: Number(id), rolle: 'ejer' }))];
+    const aar = { ejerperiode_start_min: '1700-01-01', ejerperiode_start_max: '1700-12-31', ejerperiode_end_min: '1710-01-01', ejerperiode_end_max: '1710-12-31', ejerperiode_type: 'closed' };
+    const estate = alleGodser.map(({ id }) => ({ id, navn: `Gods ${id}`, slags: 'gods', sted_id: null, godssted_id: 1 }));
+    const sb = attrapBase({
+      estate, place: [{ id: 1, navn: 'Prøveby', lat: 55, lon: 11, parent_id: null, type: 'by', koord_sikkerhed: 'sikker', wikidata_qid: null, koord_kilde: null }],
+      fact: fakta, conclusion: [], assertion: [], fact_steddetalje: [],
+      relation: ejere.map((e, i) => ({ id: i + 1, subjekt_type: 'person', subjekt_id: e.person_id, objekt_type: 'estate', objekt_id: e.estate_id, rolle: e.rolle, ...aar })),
+    });
+    Object.assign(base.supabase, sb);
+    const hel = (await hentSlaegtGeo(sb as never, estate, bygAlt(fuld).collapsed)).geo;
+    let delvise = 0;
+    for (const { u, raa, slaegt, navn } of sider) {
+      const personerHer = new Set(slaegtsModel(u, slaegt).persons.map((p) => p.id)), her = new Set(alleGodser.filter((g) => g.slaegtIder.includes(slaegt)).map((g) => String(g.id)));
+      const [fik, vil] = [(await raa.loadGeo()).geo, hel].map((g) => slaegtensGeo(g, personerHer, her));
+      const uden = (g: typeof hel) => g.points.filter((p) => p.estateId == null);
+      expect(uden(fik).length, navn).toBeGreaterThan(0);
+      expect(uden(fik), navn).toEqual(uden(vil));
+      expect(Object.keys(fik.byEstate), navn).toEqual([...her]);
+      for (const g of alleGodser.filter((e) => her.has(String(e.id)))) {
+        const a = fik.byEstate[g.id], b = vil.byEstate[g.id];
+        if (g.ejerIds.every((id) => u.byId[kanon(u as never, id)])) expect(a, navn).toEqual(b);
+        else { delvise++; expect({ ...a, aar: b.aar }, navn).toEqual({ ...b, aarUfuldstaendig: true }); }
+      }
+    }
+    expect(delvise).toBeGreaterThan(0);
   });
 });
 
