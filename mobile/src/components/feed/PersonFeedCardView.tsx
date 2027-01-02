@@ -12,7 +12,7 @@ import { PersonVaaben } from './PersonVaaben';
 
 export type PersonCard = Extract<FeedCard, { personId: string }>;
 // linjeIder: vaabenLinjeIder i @daa/core; null/udeladt = intet våben (fx en indgift), så står navnet alene.
-export type PersonIdentity = { name: string; years: string; linjeIder?: readonly string[] | null; slaegtSlug?: string | null };
+export type PersonIdentity = { name: string; years: string; linjeIder?: readonly string[] | null; personIder?: readonly string[]; slaegtSlug?: string | null };
 
 const cardBase = {
   backgroundColor: Colors.surfaceRaised,
@@ -39,7 +39,7 @@ export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, boo
       {/* Ingen accessibilityLabel: den ville erstatte citatet, historien og kilden for en skærmlæser (#820, R38-05). */}
       <Pressable accessibilityRole="button" accessibilityHint="Åbner profilen" onPress={() => onOpen(card)} style={{ paddingRight: 28 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-          {person.linjeIder && person.slaegtSlug !== null ? <PersonVaaben slug={person.slaegtSlug ?? STANDARD_SLAEGT} linjeIder={person.linjeIder} /> : null}
+          {person.linjeIder && person.slaegtSlug !== null ? <PersonVaaben slug={person.slaegtSlug ?? STANDARD_SLAEGT} linjeIder={person.linjeIder} personIder={person.personIder} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Serif size={22} style={{ lineHeight: 24 }}>{person.name}</Serif>
             {person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}

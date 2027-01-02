@@ -12,6 +12,7 @@ import {
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
   byggPostMarkeringer, hentNavneformer, hentSlaegtSamlet, navneformerPrSlaegt, type Navneform, byggUdgaveAar, byggUdgaveModel, slaegtsrodensNavn, slaegtsnavnePrSlaegt, type SlaegtRaekke, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
+  laesPersonvaaben, type PersonVaabenKobling,
 } from '@daa/core';
 import {
   buildHaendelserBy,
@@ -272,12 +273,19 @@ function delLoeftet<T>(hent: () => Promise<T>): () => Promise<T> {
 }
 const VAABEN_PREFIX = 'coat_of_arms:';
 
+// Våben sat på personer, med arvingerne i mandslinjen (decisions 2027-01-02).
+async function hentPersonvaaben(sb: Klient): Promise<PersonVaabenKobling[]> {
+  const { data, error } = await sb.rpc('public_personvaaben');
+  if (error) throw error;
+  return laesPersonvaaben(data);
+}
+
 // null = kunne ikke hentes; kalderen beholder så det hidtidige våbenlag (ingen tom forside efter et netværksudfald).
 export async function hentVaabenLag(klient: Klient | null = supabase): Promise<VaabenLag | null> {
   if (!klient) return null; // ingen Supabase-konfiguration (seed)
   const sb = klient;
   try {
-    const [arms, vaabenRelationer, slaegter, mediaRelations] = await Promise.all([
+    const [arms, vaabenRelationer, slaegter, mediaRelations, personvaaben] = await Promise.all([
       getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')),
       getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
         sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
@@ -286,6 +294,7 @@ export async function hentVaabenLag(klient: Klient | null = supabase): Promise<V
       getAll<RawRelation>(() => sb.from('relation')
         .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
         .eq('subjekt_type', 'media').eq('rolle', 'afbildet').eq('objekt_type', 'coat_of_arms').order('id')),
+      hentPersonvaaben(sb),
     ]);
     const ids = [...new Set(mediaRelations.map((r) => Number(r.subjekt_id)).filter(Number.isFinite))];
     const [media, varianter] = ids.length ? await Promise.all([
@@ -305,7 +314,7 @@ export async function hentVaabenLag(klient: Klient | null = supabase): Promise<V
       const md = medium.get(String(m.id));
       return t || md ? { ...m, thumb_storage_path: t, medium_storage_path: md } : m;
     });
-    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: beriget, mediaRelations, arms, vaabenRelationer, slaegter });
+    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: beriget, mediaRelations, arms, vaabenRelationer, personvaaben, slaegter });
     return {
       vaaben: aux.vaaben,
       vaabenKoblinger: aux.vaabenKoblinger,
@@ -368,6 +377,7 @@ export async function loadFromSupabase(opts?: {
     schemeMappings,
     arms,
     vaabenRelationer,
+    personvaaben,
     slaegter,
     navneformer,
   ] = await Promise.all([
@@ -447,6 +457,8 @@ export async function loadFromSupabase(opts?: {
         sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id'),
       ).catch((e) => { noterFald(e); console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
+      medGenforsoeg('personvåben', 500, () => hentPersonvaaben(sb), kanGaaOver)
+        .catch((e) => { noterFald(e); console.warn('[loadFromSupabase] personvåben utilgængelige:', e); return null; }),
       getAllMedGenforsoeg<SlaegtRaekke>('slægter', () => sb.from('slaegt').select('id,slug,navn,sorteringsnavn,status').order('id'))
         .catch((e) => { noterFald(e); console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
       medGenforsoeg('navneformer', 500, () => hentNavneformer(sb), kanGaaOver)
@@ -516,7 +528,9 @@ export async function loadFromSupabase(opts?: {
   const aux = buildAux(
     {
       bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, godsRelationer,
-      orgs, media: mediaEnriched, arms, vaabenRelationer, slaegter, lineage, citationKilder,
+      orgs, media: mediaEnriched, arms,
+      // Mangler personernes våben, vises ingen våben: linjens ville være forkert hos dem, der har deres eget.
+      vaabenRelationer: personvaaben && vaabenRelationer, personvaaben, slaegter, lineage, citationKilder,
     },
     collapsed.canonicalIdById,
   );

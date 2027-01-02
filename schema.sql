@@ -42673,6 +42673,40 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_besiddelse_slaegter() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_besiddelse_slaegter() TO anon,authenticated;
 
+-- Våben på personer: en relation person → coat_of_arms med rollen vaaben (går til efterkommerne i mandslinjen) eller vaaben_personligt (kun personen).
+-- Skrives med red_relation og fjernes med red_slet_relation. Arven følger præcis slægtsnavnets regel (private.slaegtens_far): nærmeste våben opad vinder, og
+-- et personligt våben standser den ikke. Har en person flere, gælder det nyeste. baerere: dem, våbnet er sat på; arvinger: [person, våben] for resten.
+-- SECURITY DEFINER, for linjer og skjulte fædre er lukkede for klienterne; kun personer og slægter, kalderen kan se, er med i svaret. Intet input.
+CREATE OR REPLACE FUNCTION public.public_personvaaben()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE v_red boolean:=public.current_rolle() IS NOT DISTINCT FROM 'redaktion';
+BEGIN
+  RETURN (WITH RECURSIVE egne AS (
+      SELECT DISTINCT ON (r.subjekt_id) r.id,r.subjekt_id AS person_id,r.objekt_id AS vaaben_id,r.rolle='vaaben' AS nedarves FROM public.relation r
+       WHERE r.subjekt_type='person' AND r.objekt_type='coat_of_arms' AND r.rolle IN ('vaaben','vaaben_personligt') ORDER BY r.subjekt_id,r.id DESC),
+    ned(person_id,vaaben_id) AS (
+      SELECT e.person_id,e.vaaben_id FROM egne e WHERE e.nedarves
+      UNION   -- standser en ring i forældrene
+      SELECT b.person_id,n.vaaben_id FROM ned n
+        JOIN public.family_member f ON f.person_id=n.person_id AND f.rolle='partner'
+        JOIN public.family_member b ON b.family_id=f.family_id AND b.rolle='barn'
+       WHERE NOT EXISTS (SELECT 1 FROM egne e WHERE e.person_id=b.person_id AND e.nedarves)
+         AND private.slaegtens_far(b.person_id,(SELECT l.navn FROM private.person_linjenavn(b.person_id) l))=n.person_id)
+    SELECT jsonb_build_object(
+      'baerere',(SELECT coalesce(jsonb_agg(jsonb_build_object('relation_id',e.id,'person_id',e.person_id,'vaaben_id',e.vaaben_id,'nedarves',e.nedarves,
+            'navn',coalesce(p.visning_fuldt_navn,p.visning_navn),
+            'slaegter',(SELECT coalesce(jsonb_agg(DISTINCT s.id),'[]') FROM public.lineage l JOIN public.slaegt s ON s.id=l.slaegt_id
+                         WHERE (v_red OR s.status IN ('active','historical'))
+                           AND (l.id IN (SELECT m.lineage_id FROM public.person_lineage_membership m WHERE m.person_id=e.person_id AND m.role='member')
+                             OR EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.person_id=e.person_id AND x.source_id=l.source_id AND x.linje=l.kode))))
+          ORDER BY e.id),'[]')
+        FROM egne e JOIN public.person p ON p.id=e.person_id WHERE v_red OR public.entitet_offentlig('person',e.person_id)),
+      'arvinger',(SELECT coalesce(jsonb_agg(jsonb_build_array(n.person_id,n.vaaben_id) ORDER BY n.person_id),'[]') FROM ned n
+        WHERE NOT EXISTS (SELECT 1 FROM egne e WHERE e.person_id=n.person_id) AND (v_red OR public.entitet_offentlig('person',n.person_id)))));
+END $$;
+REVOKE ALL ON FUNCTION public.public_personvaaben() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_personvaaben() TO anon,authenticated;
+
 -- ===================================================================================
 -- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)
 -- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 5a

@@ -4,8 +4,9 @@ import type { Aux, RawMedia } from '../types';
 
 // Falsk Supabase-klient: hver tabel giver sine rækker; relation skelnes på, om kvalifikator hentes (billedkoblingerne)
 // eller ej (ejerkoblingerne slægt/linje → våben). Kædekald (eq/in/order) ignoreres; range afslutter.
-function falskKlient(rows: Record<string, unknown[]>, fejl?: string) {
+function falskKlient(rows: Record<string, unknown>, fejl?: string) {
   return {
+    rpc: async () => ({ data: rows.personvaaben ?? { baerere: [], arvinger: [] }, error: fejl === 'personvaaben' ? new Error('nede') : null }),
     from(tabel: string) {
       let noegle = tabel;
       const kaede = {
@@ -13,7 +14,7 @@ function falskKlient(rows: Record<string, unknown[]>, fejl?: string) {
         eq() { return kaede; }, in() { return kaede; }, order() { return kaede; },
         range: async (fra: number) => (fejl === noegle
           ? { data: null, error: new Error('nede') }
-          : { data: fra === 0 ? rows[noegle] ?? [] : [], error: null }),
+          : { data: fra === 0 ? (rows[noegle] as unknown[] | undefined) ?? [] : [], error: null }),
       };
       return kaede;
     },
@@ -29,6 +30,7 @@ const data = {
     { subjekt_type: 'lineage', subjekt_id: 40, objekt_type: 'coat_of_arms', objekt_id: 1, rolle: 'vaaben' },
   ],
   slaegt: [{ id: 9, slug: 'eksempel' }],
+  personvaaben: { baerere: [{ relation_id: 70, person_id: 7, vaaben_id: 1, nedarves: true, navn: 'Opdigtet Prøvesen', slaegter: [9] }], arvinger: [[8, 1]] },
   'relation:billeder': [
     { subjekt_type: 'media', subjekt_id: 500, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', kvalifikator: { maerke: true } },
   ],
@@ -40,6 +42,8 @@ test('hentVaabenLag bygger våben, koblinger, slægter og våbnenes billeder med
   const lag = await hentVaabenLag(falskKlient(data));
   expect(lag?.vaaben.map((v) => v.id)).toEqual(['1', '3']);
   expect(lag?.vaabenKoblinger).toEqual([
+    { ejerType: 'person', ejerId: '7', vaabenId: '1', baerer: { relationId: '70', navn: 'Opdigtet Prøvesen', nedarves: true, slaegtIder: ['9'] } },
+    { ejerType: 'person', ejerId: '8', vaabenId: '1' },
     { ejerType: 'slaegt', ejerId: '9', vaabenId: '3' },
     { ejerType: 'lineage', ejerId: '40', vaabenId: '1' },
   ]);
@@ -51,6 +55,7 @@ test('hentVaabenLag bygger våben, koblinger, slægter og våbnenes billeder med
 test('hentVaabenLag giver null ved en fejl, så kalderen beholder de hidtidige våben', async () => {
   const advar = jest.spyOn(console, 'warn').mockImplementation(() => {});
   expect(await hentVaabenLag(falskKlient(data, 'relation:ejere'))).toBeNull();
+  expect(await hentVaabenLag(falskKlient(data, 'personvaaben'))).toBeNull();
   expect(await hentVaabenLag(null)).toBeNull();
   advar.mockRestore();
 });

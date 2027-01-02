@@ -61,6 +61,7 @@ jest.mock('../../lib/supabase', () => {
       if (mock.fejlSlaegt) return { data: null, error: { code: '57014' } };
       return { data: slaegtSvar(mock.rows as Record<string, object[]>)[fn as 'public_slaegt_personer'], error: null };
     }
+    if (fn === 'public_personvaaben') return { data: { baerere: [], arvinger: [] }, error: null };
     return { data: fn === 'public_person_source_coordinates_samlet' ? mock.koord : [], error: null };
   };
   const delt = { from: lav, rpc, auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };

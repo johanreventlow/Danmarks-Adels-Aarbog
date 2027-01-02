@@ -85,6 +85,18 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - *Forbehold:* både læsningen og stikprøven (110 af 110 ens) er lavet af Claude, så enkelte fejl kan slippe igennem.
 - Fremgangsmåde og forslaget til nye bøger: `docs/runbooks/2027-01-02-koen-fra-boegerne.md`. Intet er kørt i databasen endnu.
 
+## BESLUTTET: et våben kan sættes på en person, med eller uden efterkommerne i mandslinjen (projektejeren, 2027-01-02)
+
+- **Hvorfor:** Hos Ahlefeldt følger våbnene ikke linjerne. DAA 1929 s. 19-21 giver flere grene inden for samme linje hver sit våben.
+- **Regel:** Personens eget våben vises først, derefter det nærmeste opad i mandslinjen, så linjens og til sidst slægtens. Mandslinjen er den samme som for slægtsnavnet (2026-12-30): ikke
+  gennem døtre, adoption, omstridt slægtskab eller en anden slægt. Et våben, der kun gælder personen, standser ikke arven fra længere oppe.
+- **Form:** En relation fra personen til våbnet med rollen `vaaben` (også efterkommerne) eller `vaaben_personligt` (kun personen). Ingen ny tabel og ingen ny skrivefunktion: `red_relation` og
+  `red_slet_relation` har i forvejen historik og fortryd. Har en person flere, gælder det nyeste.
+- **Anon-grant:** `public_personvaaben()` er åben for gæster, fordi våbnet er en del af den offentlige side. Den kører i databasen, fordi en gæst kun henter en del af slægten og ikke kan
+  følge mandslinjen selv. Den tager intet input og nævner kun personer og slægter, kalderen kan se. Svaret vokser kun med de våben, redaktionen sætter (1.000 arvinger: 15 kB, 0,1 s).
+- **Foreløbigt:** Kilde og side gemmes ikke ved våbnet, som ved slægtens og linjens våben. En besidderrække (Ahlefeldt-Dehn) sættes person for person med »kun personen«.
+- På web viser personsiden fortsat intet våben hos en person med flere slægter.
+
 ## BESLUTTET: våbnet står i blæk ved en person og i farve, hvor slægten er emnet (projektejeren, 2027-01-01)
 
 - **Regel:** På forsidens personkort og i slægtsbjælken tegnes det lille våben i årbogstonen. Slægtsregistret, personsidens slægtskort og våbensiden viser fuld farve.

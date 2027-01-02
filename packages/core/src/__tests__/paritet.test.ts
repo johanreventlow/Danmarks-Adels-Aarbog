@@ -45,7 +45,7 @@ const RPCER: Record<string, Post> = {
   public_person_bio_source_versions: B, public_person_bio_source_versions_v2: B,
   red_min_handling: B, red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
-  public_person_facts: B, person_offentlig: B,
+  public_personvaaben: B, public_person_facts: B, person_offentlig: B,
   public_slaegt_udsnit: web('mobilen følger i #622 punkt 1b, trin 6'),
   public_besiddelse_slaegter: web('mobilen følger i #622 punkt 1b, trin 6'),
   public_person_kreds: web('mobilen henter hele modellen til sin lokale kopi (#622)'),

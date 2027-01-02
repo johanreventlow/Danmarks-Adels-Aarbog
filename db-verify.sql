@@ -13810,7 +13810,7 @@ BEGIN
     ('entitet_offentlig(text, bigint)'), ('lineage_ancestors(bigint)'), ('lineage_descendants(bigint)'),
     ('lineage_effective_slaegtsnavn(bigint)'), ('media_object_synlig_anon(text)'), ('media_synlig_anon(bigint)'),
     ('narrative_record_contract_version()'), ('person_daa_narrative_publication_allowed(bigint)'),
-    ('person_offentlig(bigint)'), ('public_ane_kreds(bigint[])'), ('public_besiddelse_slaegter()'), ('public_navneliste(integer)'), ('public_slaegt_udsnit(bigint, bigint)'), ('public_slaegt_udsnit_grundlag(bigint, bigint)'),
+    ('person_offentlig(bigint)'), ('public_ane_kreds(bigint[])'), ('public_besiddelse_slaegter()'), ('public_navneliste(integer)'), ('public_personvaaben()'), ('public_slaegt_udsnit(bigint, bigint)'), ('public_slaegt_udsnit_grundlag(bigint, bigint)'),
     ('public_family_sources(bigint[])'), ('public_haendelse_feed(text, integer, integer)'),
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
@@ -18673,3 +18673,23 @@ BEGIN
 END
 $verify_tillaeg_l3$;
 -- END-VERIFY tillaeg-l3
+-- BEGIN-VERIFY personvaaben
+-- Opslaget over våben på personer findes, kan kaldes af læserne og svarer i den aftalte form. Kun læsning.
+DO $pv$
+DECLARE v_f regprocedure:=to_regprocedure('public.public_personvaaben()'); v jsonb;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: personvaaben — public.public_personvaaben() mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public'] FROM pg_proc p WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: personvaaben — funktionen skal være STABLE SECURITY DEFINER med fast search_path';
+  END IF;
+  IF NOT has_function_privilege('anon',v_f,'EXECUTE') OR NOT has_function_privilege('authenticated',v_f,'EXECUTE') OR has_function_privilege('service_role',v_f,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: personvaaben — funktionen skal kunne kaldes af anon og authenticated og ingen andre klientroller';
+  END IF;
+  v:=public.public_personvaaben();
+  IF jsonb_typeof(v->'baerere') IS DISTINCT FROM 'array' OR jsonb_typeof(v->'arvinger') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: personvaaben — svaret har en anden form';
+  END IF;
+  RAISE NOTICE 'OK: personvaaben — opslaget findes, er åbent for læserne og svarer';
+END
+$pv$;
+-- END-VERIFY personvaaben

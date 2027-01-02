@@ -35,6 +35,7 @@ svar AS MATERIALIZED (
   UNION ALL SELECT 'kreds',public.public_person_kreds(a.id) FROM alle a
   UNION ALL SELECT 'kildekoordinater_samlet',jsonb_build_object('koordinater',public.public_person_source_coordinates_samlet())
   UNION ALL SELECT 'feed',public.public_haendelse_feed()
+  UNION ALL SELECT 'personvaaben',public.public_personvaaben()
   -- Udsnittene (#622): hver slægt for sig, og de nye selv. De kendte i målet er med gennem deres slægt, så der er få kald, også ved et stort tillæg.
   UNION ALL SELECT 'slaegt_udsnit',public.public_slaegt_udsnit(s.id,NULL) FROM public.slaegt s
   UNION ALL SELECT 'slaegt_udsnit',public.public_slaegt_udsnit(NULL,x.id) FROM p,unnest(p.ider) x(id)
@@ -45,7 +46,7 @@ svar AS MATERIALIZED (
   UNION ALL SELECT 'navneliste',public.public_navneliste(d) FROM generate_series(0,least((public.public_navneliste(0)->>'dele')::int,999)) d),
 naevnt AS (SELECT svar.vej,q.v#>>'{}' AS id FROM svar,unnest(ARRAY['$.personer[*].id','$.familiemedlemmer[*].person_id','$.samme_som[*].alias','$.samme_som[*].canonical',
   '$.postmarkeringer[*].subjekt_id','$.postmarkeringer[*].objekt_id','$.koordinater[*].person_id','$.slaegter_uden_linje[*].person_id','$.kontrolraekker[*].person_id','$.ider[*]','$.kant[*]',
-  '$.foedenavne.fakta[*].subjekt_id','$.rows[*].subjekt_id']) sti,LATERAL jsonb_path_query(svar.j,sti::jsonpath) q(v)),
+  '$.foedenavne.fakta[*].subjekt_id','$.rows[*].subjekt_id','$.baerere[*].person_id','$.arvinger[*][0]']) sti,LATERAL jsonb_path_query(svar.j,sti::jsonpath) q(v)),
 -- Ét tal pr. vej, så en prøve kan vise, at hver vej faktisk finder noget, når læseren må se det.
 led(vej,n) AS (
   SELECT 'person',count(*) FROM public.person x,p WHERE x.id=ANY(p.ider)

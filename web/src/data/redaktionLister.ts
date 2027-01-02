@@ -71,7 +71,7 @@ export async function hentKolonner(slags: string): Promise<Map<string, string>> 
     const { slaegter, linjer, koblinger } = await fetchVaabenEjere();
     const ud = new Map<string, string>();
     for (const k of koblinger) {
-      const navn = (k.ejerType === 'slaegt' ? slaegter : linjer).find((e) => e.id === k.ejerId)?.navn;
+      const navn = k.ejerType === 'person' ? k.baerer?.navn : (k.ejerType === 'slaegt' ? slaegter : linjer).find((e) => e.id === k.ejerId)?.navn;
       if (navn) ud.set(k.vaabenId, [ud.get(k.vaabenId), navn].filter(Boolean).join(', '));
     }
     return ud;

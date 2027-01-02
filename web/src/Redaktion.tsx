@@ -36,6 +36,7 @@ import { kildeAf } from './data/kildeAf';
 import { useFortryd, type FortrydUdfald } from './components/useFortryd';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
+import { VaabenPersoner } from './components/VaabenPersoner';
 import { StedPlacering, type StedOnske } from './components/kortredaktoer/StedPlacering';
 import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning } from './components/FamilieArkVisning';
@@ -4515,7 +4516,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {erGodsSide && historikAfsnit('estate', curRecord.id)}
         {vaabenId != null && (
           vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.data
-            ? <VaabenEjere key={vaabenNoegle} vaabenId={vaabenId} data={vaabenEjere.data}
+            ? <><VaabenEjere key={vaabenNoegle} vaabenId={vaabenId} data={vaabenEjere.data}
                 onSaet={async (ejerType, ejerId, valgtVaabenId) => {
                   const res = await run({ art: 'saetVaaben', subjektType: ejerType, subjektId: ejerId,
                     ejerType, ejerId, vaabenId: valgtVaabenId }, valgtVaabenId ? 'Sæt våben' : 'Fjern våben');
@@ -4523,6 +4524,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   if (gemt) setVaabenRevision((v) => v + 1);
                   return gemt;
                 }} />
+                <VaabenPersoner key={`p:${vaabenNoegle}`} vaabenId={vaabenId} personer={persons} run={run}
+                  koblinger={vaabenEjere.data.koblinger.filter((k) => k.ejerType === 'person')}
+                  onAendret={() => setVaabenRevision((v) => v + 1)} /></>
             : <p style={{ fontSize: 13, color: T.inkMuted }}>
                 {vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.fejl
                   ? `Kunne ikke hente våbnets ejere. ${vaabenEjere.fejl}` : 'Henter våbnets ejere…'}

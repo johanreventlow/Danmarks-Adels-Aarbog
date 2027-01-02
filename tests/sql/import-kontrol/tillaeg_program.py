@@ -765,7 +765,7 @@ LAESEVEJE = {
     "public_slaegt_familier": ("slaegt_familier",), "public_person_kreds": ("kreds",),
     "public_slaegt_udsnit": ("slaegt_udsnit",), "public_slaegt_udsnit_grundlag": ("slaegt_udsnit_grundlag",), "public_ane_kreds": ("ane_kreds",), "public_navneliste": ("navneliste",),
     "public_besiddelse_slaegter": INGEN_PERSON,
-    "public_haendelse_feed": ("feed",),
+    "public_haendelse_feed": ("feed",), "public_personvaaben": ("personvaaben",),
     "family": "en ny families id og art må ses", "bookmark": EGNE, "profiles": EGNE, "suggestion": EGNE, "import_korrektion": REDAKTION,
     "hist_events": REDAKTION, "hist_for_subjekt": REDAKTION, "hist_for_subjekter": REDAKTION,
     "coat_of_arms": INGEN_PERSON, "estate": INGEN_PERSON, "historical_event": INGEN_PERSON, "lineage": INGEN_PERSON, "lineage_scheme": INGEN_PERSON,
@@ -831,7 +831,9 @@ m AS (INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97313,
 f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) SELECT 'person',id,'navn' FROM p RETURNING id),
 a AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) SELECT 'fact',id,'Tjalfine Kvasthøj' FROM f RETURNING id,target_id),
 c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT a.id,(SELECT min(id) FROM public.source) FROM a),
-k AS (INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id) SELECT 'fact',target_id,id FROM a)
+k AS (INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id) SELECT 'fact',target_id,id FROM a),
+v AS (INSERT INTO public.coat_of_arms(blasonering) VALUES ('Et opdigtet skjold') RETURNING id),
+w AS (INSERT INTO public.relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) SELECT 'person',p.id,'vaaben','coat_of_arms',v.id FROM p,v)
 INSERT INTO public.relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) SELECT 'person',id,'ven','person',-97301 FROM p""")
     for rolle in ("anon", "authenticated"):
         uden = nye_taelling(fandtes, rolle, "")

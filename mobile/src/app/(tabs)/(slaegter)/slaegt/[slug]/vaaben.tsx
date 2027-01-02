@@ -8,6 +8,7 @@ import { SignedImage } from '@/components/SignedImage';
 import { StripedPlaceholder } from '@/components/StripedPlaceholder';
 import { TopBar } from '@/components/TopBar';
 import { Body, Mono, Serif } from '@/components/Typography';
+import { baererTekst } from '@daa/core';
 import { vaabenSide, vaabenSideMedier, variantTitel } from '@/data/vaaben';
 import { useObjektMedia } from '@/lib/media';
 import { useStore } from '@/store/useStore';
@@ -53,12 +54,13 @@ export default function ArmsScreen() {
   const linjer: VaabenKort[] = side.linjer.map(({ linje, vaaben }) => ({
     id: linje.id, titel: linje.navn, billede: vaaben.farve,
   }));
+  const personer: VaabenKort[] = side.personer.map(({ personId, baerer, vaaben }) => ({ id: personId, titel: baererTekst(baerer), billede: vaaben.farve }));
   const oevrige: VaabenKort[] = side.oevrige.map(({ vaaben, farve }) => ({
     id: vaaben.id, titel: variantTitel(vaaben), billede: farve,
   }));
 
   const lightboxItems = [...new Map([
-    hovedBillede, ...linjer.map((k) => k.billede), ...oevrige.map((k) => k.billede), ...side.galleri,
+    hovedBillede, ...linjer.map((k) => k.billede), ...personer.map((k) => k.billede), ...oevrige.map((k) => k.billede), ...side.galleri,
   ].flatMap((b) => {
     if (!b) return [];
     const { id, titel, kunstner, datering } = b.media;
@@ -94,6 +96,7 @@ export default function ArmsScreen() {
           </View>
 
           <VaabenGruppe titel="Linjernes våben" kort={linjer} onAabn={setAabentMedieId} />
+          <VaabenGruppe titel="Personer og grene" kort={personer} onAabn={setAabentMedieId} />
           <VaabenGruppe titel="Øvrige gengivelser" kort={oevrige} onAabn={setAabentMedieId} />
 
           {side.galleri.length > 0 && (

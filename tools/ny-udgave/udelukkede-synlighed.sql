@@ -15,7 +15,7 @@ DO $us$
 DECLARE v_id uuid:=(SELECT id FROM private.creation_import WHERE import_key=current_setting('us.key')); v_alle bigint[]; v_l bigint[]; v_d bigint[]; v_rolle text; v_doede bigint; v_n bigint;
   v_om jsonb; v_fam bigint[]; v_fakta bigint[]; v_rel bigint[]; v_paa bigint[]; v_nar bigint[]; v_sql text[]; v_set text; v_fund text[]; v_ny text; v_side text; v_feed jsonb;
   c_kendte constant text[]:=ARRAY['public_family_sources','public_haendelse_feed','public_person_bio_source_versions','public_person_bio_source_versions_v2','public_person_facts',
-    'public_ane_kreds','public_besiddelse_slaegter','public_navneliste','public_slaegt_udsnit','public_slaegt_udsnit_grundlag',
+    'public_ane_kreds','public_besiddelse_slaegter','public_navneliste','public_personvaaben','public_slaegt_udsnit','public_slaegt_udsnit_grundlag',
     'public_person_koordinater_for','public_person_kreds','public_person_source_coordinates','public_person_source_coordinates_samlet','public_slaegt_familier','public_slaegt_personer','public_slaegtsmedlemmer_uden_linje'];
 BEGIN
   IF v_id IS NULL THEN RAISE EXCEPTION 'UDELUKKEDE_IMPORT_UKENDT'; END IF;
@@ -70,6 +70,8 @@ BEGIN
       UNION ALL SELECT 'public_family_sources().counterpart',(SELECT count(*) FROM public.public_family_sources(ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_d))) x WHERE x.counterpart_person_id=ANY(v_l))
       UNION ALL SELECT 'public_person_source_coordinates()',(SELECT count(*) FROM public.public_person_source_coordinates() x WHERE x.person_id=ANY(v_l))
       UNION ALL SELECT 'public_person_source_coordinates_samlet()',(SELECT count(*) FROM jsonb_array_elements(public.public_person_source_coordinates_samlet()) x WHERE (x->>'person_id')::bigint=ANY(v_l))
+      UNION ALL SELECT 'public_personvaaben()',(SELECT count(*) FROM (SELECT public.public_personvaaben() AS j) s
+          CROSS JOIN LATERAL (SELECT x FROM jsonb_path_query(s.j,'$.baerere[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.arvinger[*][0]') x) y WHERE y.x::text::bigint=ANY(v_l))
       UNION ALL SELECT 'public_slaegt_personer()',(SELECT count(*) FROM jsonb_path_query(public.public_slaegt_personer(),'$.personer[*].id') x WHERE x::text::bigint=ANY(v_l))
       UNION ALL SELECT 'public_slaegtsmedlemmer_uden_linje()',(SELECT count(*) FROM public.public_slaegtsmedlemmer_uden_linje() x WHERE x.person_id=ANY(v_l))
       UNION ALL SELECT 'public_slaegtsmedlemmer_uden_linje(levende)',(SELECT count(*) FROM public.public_slaegtsmedlemmer_uden_linje(v_l) x WHERE x.person_id=ANY(v_l))

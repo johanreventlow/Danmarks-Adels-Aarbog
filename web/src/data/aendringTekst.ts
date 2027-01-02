@@ -126,9 +126,11 @@ const TEKSTER: Record<Art, Lav> = {
     };
   },
   // Forbindelser og familier
-  relation: fast('Forbindelse rettet', 'rette en forbindelse'),
+  relation: (c) => (c.payload?.objektType === 'coat_of_arms' ? { udfoert: 'Våben sat på personen', villeGoere: 'sætte våbnet på personen' }
+    : { udfoert: 'Forbindelse rettet', villeGoere: 'rette en forbindelse' }),
   tilfoejRelation: fast('Forbindelse oprettet', 'oprette en forbindelse'),
   sletRelation: (c) => (c.relationsart === 'embede' ? { udfoert: 'Embede fjernet', villeGoere: 'fjerne et embede' }
+    : c.relationsart === 'vaaben' ? { udfoert: 'Våben fjernet fra personen', villeGoere: 'fjerne våbnet fra personen' }
     : c.relationsart === 'ejerforhold' ? { udfoert: 'Ejerforhold fjernet', villeGoere: 'fjerne et ejerforhold' }
       : { udfoert: 'Forbindelse slettet', villeGoere: 'slette en forbindelse' }),
   opretUnion: fast('Familie oprettet', 'oprette en familie'),

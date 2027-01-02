@@ -85,6 +85,7 @@ jest.mock('../../lib/supabase', () => {
           }
           return { data: [KOORD], error: null };
         }
+        if (fn === 'public_personvaaben') return { data: { baerere: [], arvinger: [] }, error: null };
         return { data: fn === 'public_haendelse_feed' ? { rows: [], narrativer: [], sources: [], naeste: null } : [], error: null };
       },
     },

@@ -92,14 +92,14 @@ export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null; sl
   return slaegter.filter((s) => s.id != null && ider.has(s.id));
 }
 
-/** Våben-id → de slægter, det er koblet til (selv eller gennem en linje). Tomt sæt: koblet, men slægten kendes ikke. */
+/** Våben-id → de slægter, det er koblet til (selv, gennem en linje eller gennem en person, det er sat på). Tomt sæt: koblet, men slægten kendes ikke. */
 export function vaabensSlaegter(grundlag: { koblinger: readonly VaabenKobling[]; linjer: readonly { id: string; slaegtId?: string | null }[] }): Map<string, Set<string>> {
   const slaegtAf = new Map(grundlag.linjer.map((l) => [l.id, l.slaegtId ?? null]));
   const ud = new Map<string, Set<string>>();
   for (const k of grundlag.koblinger) {
-    const s = k.ejerType === 'slaegt' ? k.ejerId : slaegtAf.get(k.ejerId) ?? null;
+    const egne = k.ejerType === 'person' ? k.baerer?.slaegtIder ?? [] : [k.ejerType === 'slaegt' ? k.ejerId : slaegtAf.get(k.ejerId) ?? null];
     const slaegter = ud.get(k.vaabenId) ?? new Set();
-    if (s != null) slaegter.add(s);
+    for (const s of egne) if (s != null) slaegter.add(s);
     ud.set(k.vaabenId, slaegter); // også uden slægt: et koblet våben er ikke ukoblet
   }
   return ud;

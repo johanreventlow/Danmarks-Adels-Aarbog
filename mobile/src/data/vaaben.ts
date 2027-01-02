@@ -72,40 +72,41 @@ export function useSlaegtsVaaben(aux: VaabenAux | null, slug: string) {
 }
 
 // Personskærmens linjemærker (samme regel som web's slægtskort, personensVaaben i @daa/core): hvert linjenavn får
-// linjens eget våben, og en linje uden eget våben (eller uden entydig lineage, null) får slægtens. Første trin finder,
+// personens eget eller arvede våben, ellers linjens eget, og en linje uden eget våben (eller uden entydig lineage, null) får slægtens. Første trin finder,
 // hvilke våbens billeder der skal signeres; andet trin vælger mærket blandt de signerede.
-export function linjeMaerkeMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[]): RawMedia[] {
+export function linjeMaerkeMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[], personIder?: readonly string[]): RawMedia[] {
   const { oversigt } = vaabenForSlug(aux, slug, new Map(), () => true);
-  const vaabenIder = new Set(linjeIder.flatMap((id) => personensVaaben(oversigt, id ? [id] : [])?.vaaben.id ?? []));
+  const vaabenIder = new Set(linjeIder.flatMap((id) => personensVaaben(oversigt, id ? [id] : [], personIder)?.vaaben.id ?? []));
   return [...vaabenIder].flatMap((id) => aux?.mediaByObjekt[PREFIX + id] ?? []);
 }
 
 export function linjeMaerker(
   aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[], signeredeMedier: readonly SigneretMedie[],
+  personIder?: readonly string[],
 ) {
   const signerede = new Map(signeredeMedier.map((m) => [String(m.media.id), m]));
   const { oversigt } = vaabenForSlug(aux, slug, signerede);
-  return linjeIder.map((id) => personensVaaben(oversigt, id ? [id] : [])?.maerke ?? null);
+  return linjeIder.map((id) => personensVaaben(oversigt, id ? [id] : [], personIder)?.maerke ?? null);
 }
 
-export function useLinjeMaerker(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[]) {
-  const { items } = useObjektMedia(linjeMaerkeMedier(aux, slug, linjeIder));
-  return linjeMaerker(aux, slug, linjeIder, items);
+export function useLinjeMaerker(aux: VaabenAux | null, slug: string, linjeIder: readonly (string | null)[], personIder?: readonly string[]) {
+  const { items } = useObjektMedia(linjeMaerkeMedier(aux, slug, linjeIder, personIder));
+  return linjeMaerker(aux, slug, linjeIder, items, personIder);
 }
 
-// Forsidens personkort: ét våben for personen (linjens eget, ellers slægtens), valgt som på web (personensVaaben).
+// Forsidens personkort: ét våben for personen (personens eget eller arvede, linjens, ellers slægtens), valgt som på web (personensVaaben).
 // henter = der er et våben at vise, men billedet er ikke signeret endnu.
-export function personVaabenMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly string[]): RawMedia[] {
+export function personVaabenMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly string[], personIder?: readonly string[]): RawMedia[] {
   const { oversigt } = vaabenForSlug(aux, slug, new Map(), () => true);
-  const valgt = personensVaaben(oversigt, linjeIder);
+  const valgt = personensVaaben(oversigt, linjeIder, personIder);
   return valgt ? aux?.mediaByObjekt[PREFIX + valgt.vaaben.id] ?? INGEN_MEDIER : INGEN_MEDIER;
 }
 
-export function usePersonVaaben(aux: VaabenAux | null, slug: string, linjeIder: readonly string[]) {
-  const medier = personVaabenMedier(aux, slug, linjeIder);
+export function usePersonVaaben(aux: VaabenAux | null, slug: string, linjeIder: readonly string[], personIder?: readonly string[]) {
+  const medier = personVaabenMedier(aux, slug, linjeIder, personIder);
   const { items, klar } = useObjektMedia(medier);
   const { oversigt } = vaabenForSlug(aux, slug, new Map(items.map((m) => [String(m.media.id), m])));
-  const maerke = personensVaaben(oversigt, linjeIder)?.maerke ?? null;
+  const maerke = personensVaaben(oversigt, linjeIder, personIder)?.maerke ?? null;
   return { maerke, henter: !maerke && medier.length > 0 && !klar };
 }
 

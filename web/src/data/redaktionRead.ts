@@ -3,8 +3,9 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
+import { laesPersonKoblinger } from './vaaben';
 import { dbId, dbIder, erIkkeGods, erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
-import type { Database, SletAarsag, SletSpaerring } from '@daa/core';
+import type { Database, SletAarsag, SletSpaerring, VaabenKobling } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
@@ -1450,24 +1451,30 @@ export async function fetchMediaBibliotek(): Promise<MediaBibliotekPost[]> {
 export async function fetchVaabenEjere(): Promise<{
   slaegter: { id: string; navn: string; ikkeUdgivet?: boolean }[]; // alle, uanset status; redaktøren kan gøre våbnet klar før udgivelsen
   linjer: { id: string; navn: string; kode: string | null; slaegtId: string | null }[];
-  koblinger: { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string }[];
+  koblinger: VaabenKobling[]; // også personer (kun dem, våbnet er sat på)
 }> {
-  const [slaegter, linjer, koblinger] = await Promise.all([
+  const [slaegter, linjer, alle, personer] = await Promise.all([
     getAll<{ id: string; navn: string; status: string }>(() =>
       supabase.from('slaegt').select('id::text,navn,status').order('sorteringsnavn').order('id')),
     getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
       supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').not('kode', 'is', null).order('kode').order('id')),
-    getAll<{ subjekt_type: string; subjekt_id: string; objekt_id: string }>(() =>
-      supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
-        .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
+    getAll<{ id: string; rolle: string; subjekt_type: string; subjekt_id: string; objekt_id: string }>(() =>
+      supabase.from('relation').select('id::text,rolle,subjekt_type,subjekt_id::text,objekt_id::text')
+        .in('rolle', ['vaaben', 'vaaben_personligt']).eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage', 'person']).order('id')),
+    laesPersonKoblinger(),
   ]);
+  const koblinger = alle.filter((k) => k.subjekt_type !== 'person');
+  // Opslaget nævner kun personens gældende våben. Her er alle med, så et gammelt, der ikke blev fjernet ved en erstatning, kan ses og fjernes.
+  const baerere = new Map(personer.flatMap((k) => (k.baerer ? [[k.ejerId, k.baerer] as const] : [])));
   // En linje, der kun er slægten selv, er ikke en ejer ved siden af slægten — medmindre den allerede har et våben.
   const hele = slaegtsraekker(linjer, slaegter.map((r) => ({ id: String(r.id), navn: r.navn })));
   const koblet = new Set(koblinger.filter((k) => k.subjekt_type === 'lineage').map((k) => String(k.subjekt_id)));
   return {
     slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn, ...(erUdgivetSlaegt(r.status) ? {} : { ikkeUdgivet: true }) })),
     linjer: linjer.filter((r) => !hele.has(String(r.id)) || koblet.has(String(r.id))).map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
-    koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type as 'slaegt' | 'lineage', ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+    koblinger: [...koblinger.map((r): VaabenKobling => ({ ejerType: r.subjekt_type as 'slaegt' | 'lineage', ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+      ...alle.filter((k) => k.subjekt_type === 'person').map((r): VaabenKobling => ({ ejerType: 'person', ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id),
+        baerer: { navn: `Person #${r.subjekt_id}`, slaegtIder: [], ...baerere.get(String(r.subjekt_id)), relationId: String(r.id), nedarves: r.rolle === 'vaaben' } }))],
   };
 }
 
