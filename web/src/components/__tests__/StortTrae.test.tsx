@@ -72,6 +72,18 @@ describe('StortTrae', () => {
     expect(screen.queryByRole('button', { name: '‹ Tilbage' })).toBeNull();
   });
 
+  it('personpanelet får handlingerne, forældre, ægtefælle og børn; et navn vælger personen', () => {
+    const plads = document.body.appendChild(document.createElement('div'));
+    vis({ panelPlads: plads });
+    const p = within(plads);
+    expect(within(p.getByRole('region', { name: 'Forældre' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Otto', 'Anna']);
+    expect(within(p.getByRole('region', { name: 'Gift' })).getByRole('link', { name: 'Karen' })).toBeTruthy();
+    fireEvent.click(within(p.getByRole('region', { name: 'Børn' })).getByRole('link', { name: 'Ulla' }));
+    expect(kald.onFocus).toHaveBeenCalledWith('barn');
+    expect(p.getByRole('button', { name: 'Sæt i midten' })).toBeTruthy();
+    plads.remove();
+  });
+
   it('en knap på kortet folder ud og ind igen', () => {
     vis();
     fireEvent.click(knap('Vis forældre til Hans'));
@@ -151,9 +163,9 @@ describe('StortTrae', () => {
 
   describe('det, der kræver andre end slægten, venter', () => {
     // Siden omkring træet, mens resten er på vej: `ukendt` kendes ikke helt.
-    function Venter({ ukendt }: { ukendt: string }) {
+    function Venter({ ukendt, plads }: { ukendt: string; plads?: HTMLElement }) {
       const [venter, vent] = useState<Ventende | null>(null), [helt, setHelt] = useState(false);
-      return <><button onClick={() => setHelt(true)}>Resten lander</button><Side resten={{ helt, kender: (id) => helt || id !== ukendt, venter, henter: !!venter, fejlede: false, vent, proevIgen: vi.fn() }} /></>;
+      return <><button onClick={() => setHelt(true)}>Resten lander</button><Side panelPlads={plads} resten={{ helt, kender: (id) => helt || id !== ukendt, venter, henter: !!venter, fejlede: false, vent, proevIgen: vi.fn() }} /></>;
     }
     const aabn = (ukendt: string) => { Object.values(kald).forEach((f) => f.mockClear()); render(<Venter ukendt={ukendt} />); fireEvent.click(knap('Til Slægt')); };
     const veje = () => fireEvent.change(screen.getByLabelText('Aner, der står flere steder'), { target: { value: 'jens' } });
@@ -164,6 +176,18 @@ describe('StortTrae', () => {
       fireEvent.click(knap('Resten lander'));
       expect(screen.queryByText('Henter resten af stamtræet …')).toBeNull();
       expect(kald.onFocus).toHaveBeenCalledWith('jens');
+    });
+    it('en i personpanelets lister, som ikke står i træet', () => {
+      const plads = document.body.appendChild(document.createElement('div'));
+      try {
+        Object.values(kald).forEach((f) => f.mockClear());
+        render(<Venter ukendt="jens" plads={plads} />);
+        fireEvent.click(kort('Hans')[0]);
+        fireEvent.click(within(plads).getByRole('link', { name: 'Gamle Jens' }));
+        expect([midten()!.includes('Ib'), screen.queryByRole('button', { name: '‹ Tilbage' }), kald.onFocus.mock.calls]).toEqual([true, null, [['ff']]]);
+        fireEvent.click(knap('Resten lander'));
+        expect([midten()!.includes('Gamle Jens'), kald.onFocus.mock.calls]).toEqual([true, [['ff'], ['jens']]]);
+      } finally { plads.remove(); }
     });
     it('en gren, og den glemmes, når læseren folder noget ud eller går tilbage', () => {
       aabn('ff');

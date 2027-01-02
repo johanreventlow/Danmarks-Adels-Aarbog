@@ -3,12 +3,13 @@
 // Eksporteret så drill-down/toggle/reset-adfærden kan komponent-testes uden hele Folgesvend.
 // onPick = fokus-hop MED historik. onFocus = valg i træet UDEN historik, så en vandring gennem
 // mange led ikke fylder detalje-panelets tilbage-stak.
+import './stortTrae.css';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
 import { buildBidirectionalColumns, visCentrer } from '@daa/core';
-import { ViewHeader, BookmarkFlag } from './primitives';
+import { BookmarkFlag } from './primitives';
 import { StortTrae, type TraeVisning } from './StortTrae';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
@@ -17,10 +18,10 @@ import { personPath } from '../data/nav';
 import { HELE, type Resten } from '../data/traeResten';
 import { KortFejl } from './KortFejl';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn, meId, resten = HELE }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, meId, panelPlads, resten = HELE }: {
   resten?: Resten; // hvad der venter på hele registret, når træet kun har slægtens udsnit
   meId?: string | null;
-  slaegtNavn?: string | null; // null: træet uden slægt (personen hører til flere eller ingen)
+  panelPlads?: HTMLElement | null; // se StortTrae
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
   // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
   onNoter?: (id: string) => void;
@@ -141,34 +142,26 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   const anchorColIdx = cols.findIndex((c) => c.kind === 'anchor');
   anchorIdxRef.current = Math.max(0, anchorColIdx);
 
+  const visning = (
+    <div className="st-vis" role="group" aria-label="Visning">
+      {([['familie', 'Familie'], ['slaegt', 'Slægt'], ['B', 'Aarbogen']] as const).map(([v, tekst]) => (
+        <button key={v} type="button" aria-pressed={variant === v} onClick={() => setVariant(v)}>{tekst}</button>
+      ))}
+    </div>
+  );
+
   return (
-    <div style={{ padding: 'clamp(16px, 4vw, 30px) clamp(16px, 4vw, 40px) 50px', position: 'relative', minHeight: '100%' }}>
-      <div style={{ position: 'relative', zIndex: 1 }}>
-      {/* Header: titel til venstre, visningen til højre. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
-        <div>
-          <ViewHeader title="Stamtræ" mb="0" slaegt={slaegtNavn} />
-          {startFra}
-        </div>
-        <div role="group" aria-label="Visning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
-          {(['familie', 'slaegt', 'B'] as const).map((v) => {
-            const active = variant === v;
-            return (
-              <button key={v} type="button" aria-pressed={active} onClick={() => { if (v !== variant) resten.vent(null); setVariant(v); }} style={{ padding: '7px 16px', borderRadius: 7, border: 0, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkSecondary }}>{v === 'B' ? 'Aarbogen' : v === 'slaegt' ? 'Slægt' : 'Familie'}</button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Søgning-i-træet (§4): søgefelt + fane-bånd + resultat-grid, over selve træet. */}
+    <div className="st-side">
+      <h1>Stamtræ</h1>
       <TreeSearch {...search} />
-
-      {/* Kolonnerne viser også linjens andre personer og deres familier, så de venter på hele registret. */}
-      {!search.showResults && variant === 'B' && !resten.helt && (resten.fejlede
-        ? <KortFejl tekst="Aarbogens kolonner kunne ikke hentes." onProevIgen={resten.proevIgen} />
-        : <div role="status" style={{ padding: '24px 0', color: T.inkMuted }}>Henter…</div>)}
-      {!search.showResults && variant === 'B' && resten.helt && (
-        <div ref={colsRef} data-scroll style={{ display: 'flex', gap: 14, overflowX: 'auto', padding: '10px 0 16px', alignItems: 'flex-start' }}>
+      {!search.showResults && variant === 'B' && (
+        <div className="st-aarbog">
+        <div className="st-over"><div className="st-piller">{startFra}</div></div>
+        <div className="st-nede">{visning}</div>
+        {/* Kolonnerne viser også linjens andre personer og deres familier, så de venter på hele registret. */}
+        {!resten.helt && <div style={{ padding: '84px 24px' }}>{resten.fejlede ? <KortFejl tekst="Aarbogens kolonner kunne ikke hentes." onProevIgen={resten.proevIgen} />
+          : <div role="status" style={{ color: T.inkMuted }}>Henter…</div>}</div>}
+        {resten.helt && <div ref={colsRef} data-scroll style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
           {cols.map((col) => (
             <div key={col.key} style={{ flex: 'none', width: 208, display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.goldInk, padding: '0 2px 4px', borderBottom: `1px solid ${T.line}` }}>{col.label}</div>
@@ -250,16 +243,16 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
               )}
             </div>
           ))}
+        </div>}
         </div>
       )}
       {/* Bliver stående bag søgeresultaterne: »I familie?« venter på svaret, og Tilbage skal kunne huske. */}
       {variant !== 'B' && (
-        <div style={{ display: search.showResults ? 'none' : undefined }}>
+        <div style={{ height: '100%', display: search.showResults ? 'none' : undefined }}>
           <StortTrae model={model} resten={resten} valgt={focusId} meId={meId} vis={variant} onVis={setVariant} onFocus={onFocus} onNoter={onNoter} onOpen={onOpen} onMidte={onMidte ?? onPick}
-            nulstilToken={nulstilToken} smal={smal} personHref={personHref} hasBookmark={hasBookmark} onToggleBookmark={onToggleBookmark} />
+            nulstilToken={nulstilToken} smal={smal} personHref={personHref} hasBookmark={hasBookmark} onToggleBookmark={onToggleBookmark} oppe={startFra} nede={visning} panelPlads={panelPlads} />
         </div>
       )}
-      </div>
     </div>
   );
 }

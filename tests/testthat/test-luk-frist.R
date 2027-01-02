@@ -137,7 +137,9 @@ test_that("ingen anden kode kalder funktionen eller programmet med --luk-frist",
     # Før-kontrollen og tilbagerulningen af blokken: navnet står på listen over blokkens funktioner og i DROP FUNCTION.
     "tools/tillaeg-kerne-ddl/foer-tillaeg-nye-personer.sql", "docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql",
     # Prøven med to lister lukker fristen for den første i sin egen testbase, i en pseudoterminal som et menneske; dens script kører kun mod en lokal server.
-    "tests/sql/import-kontrol/tillaeg_to_lister.py")
+    "tests/sql/import-kontrol/tillaeg_to_lister.py",
+    # Prøven med to tillæg efter hinanden om det samme nye gods, også i sin egen testbase på en lokal server.
+    "tests/sql/import-kontrol/tillaeg-l3-afslut.sql")
   expect_identical(setdiff(fundet[!grepl("^docs/.*\\.md$", fundet)], tilladt), character())
   # I SQL-filerne må navnet kun stå, hvor funktionen defineres, får rettigheder og føres på lister: aldrig i et kald.
   for (fil in c("schema.sql", "db-migrations.sql", "db-rls.sql", "db-verify.sql", "tools/tillaeg-kerne-ddl/foer-tillaeg-nye-personer.sql",

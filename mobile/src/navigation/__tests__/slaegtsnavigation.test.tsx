@@ -134,13 +134,13 @@ test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', as
   const view = await vis('/dit-stamtrae');
   const faner = view.getAllByRole('button', { name: /, tab,/ });
   expect(faner.map((fane) => fane.props.accessibilityLabel.split(',')[0])).toEqual([
-    'Hjem', 'Slægter', 'Dit stamtræ', 'Kort', 'Søg',
+    'Hjem', 'Slægter', 'Stamtræ', 'Kort', 'Søg',
   ]);
 
   fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
 
   expect(view.getPathname()).toBe('/dit-stamtrae');
-  expect(view.getByRole('button', { name: /^Dit stamtræ, tab/, selected: true })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: /^Stamtræ, tab/, selected: true })).toBeOnTheScreen();
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
 }, 30_000);
 
@@ -240,7 +240,7 @@ test('Præsens vises med registrets nulevende og åbner samme præsensliste', as
 test.each([
   ['/', 'Danmarks Adels Aarbog'],
   ['/slaegt/reventlow', 'Reventlow'],
-  ['/dit-stamtrae', 'Dit stamtræ'],
+  ['/dit-stamtrae', 'Stamtræ'],
   ['/kort-her', 'Kort'],
   ['/soeg', 'Søg'],
 ])('viser fanens navigation på %s', async (adresse, titel) => {
@@ -337,9 +337,28 @@ test('slægtssiden viser monogrammet, når der findes våben uden en slægtskobl
   expect(view.getByText('R')).toBeOnTheScreen();
 });
 
-test.each(['Alle slægter ›', 'Fastgør en slægt'])('Hjems »%s« åbner Slægterne-arket', async (navn) => {
+test('Hjem viser højst seks slægter med de fulgte først, og »Følg« står på slægtens side', async () => {
+  const navne = ['Ask', 'Birk', 'Bøg', 'Eg', 'El', 'Gran', 'Pil'];
+  useStore.setState({ slaegter: [...useStore.getState().slaegter, ...navne.map((navn, i) => ({ id: `${90 + i}`, slug: navn.toLowerCase(), navn }))] });
+  const view = await vis('/slaegt/pil');
+  await act(async () => fireEvent.press(view.getByRole('button', { name: 'Følg' })));
+  expect(view.getByRole('button', { name: 'Følger ✓', selected: true })).toBeOnTheScreen();
+  await act(async () => router.navigate('/'));
+  const kort = ['Reventlow', ...navne].filter((navn) => view.queryByRole('link', { name: navn }));
+  expect(kort).toHaveLength(6);
+  expect(kort).toContain('Pil');
+  expect(kort).not.toContain('Gran');
+});
+
+test('Hjem har »Er vi i familie?« øverst', async () => {
   const view = await vis();
-  fireEvent.press(view.getByRole('button', { name: navn }));
+  await act(async () => fireEvent.press(view.getByRole('link', { name: 'Er vi i familie? ›' })));
+  expect(view.getPathname()).toBe('/slaegtskab');
+});
+
+test('Hjems »Alle slægter ›« åbner Slægterne-arket', async () => {
+  const view = await vis();
+  fireEvent.press(view.getByRole('button', { name: 'Alle slægter ›' }));
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
   expect(view.getPathname()).toBe('/');
 });
@@ -438,7 +457,7 @@ test('et dybt link sætter kun fokus i slægtens træ og bevarer det ved faneski
   expect(useStore.getState()).toMatchObject({ aktivtTrae: 'slaegt', focusId: '202' });
   expect(selectDitFokus(useStore.getState())).toBe('101');
 
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.getPathname()).toBe('/dit-stamtrae');
   expect(useStore.getState()).toMatchObject({ aktivtTrae: 'dit', focusId: '101', traeer: { slaegt: { focusId: '202' } } });
 });
@@ -1706,7 +1725,7 @@ test('?til= uden identitet: tomt Fra, og Luk viser introduktionen', async () => 
 
 test.each([
   { meId: '101', label: SLAEGTSKAB },
-  { meId: null, label: 'Dit stamtræ' },
+  { meId: null, label: 'Stamtræ' },
 ])('Luk giver først VoiceOver-fokus til $label efter dismiss', async ({ meId, label }) => {
   const find = jest.fn().mockReturnValue(421);
   const handle = jest.spyOn(jest.requireActual('react-native'), 'findNodeHandle', 'get').mockReturnValue(find);
@@ -1788,7 +1807,7 @@ test('forladTrae ved faneskift rydder pausen for Dit stamtræ', async () => {
   fireEvent.press(view.getByRole('button', { name: /^Søg, tab/ }));
   expect(view.getPathname()).toBe('/soeg');
   expect(useStore.getState()).toMatchObject({ ditSammenlignPause: null, ditStartId: '303', ditTilId: '202' });
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.queryByRole('header', ARKTITEL)).toBeNull();
 });
 
@@ -1908,7 +1927,7 @@ test('faneskift fra Generationer noterer fokus én gang', async () => {
   fireEvent.press(view.getByRole('button', { name: /^Kort, tab/ }));
   expect(view.getPathname()).toBe('/kort-her');
   expect(noterSet.mock.calls).toEqual([['303', 'dit']]);
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.getByRole('tab', { name: SLAEGT, selected: true })).toBeOnTheScreen();
   expect(noterSet.mock.calls).toEqual([['303', 'dit']]);
 });
@@ -1944,7 +1963,7 @@ test('tryk på den aktive fane nulstiller til Familie', async () => {
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
   fireEvent.press(view.getByRole('button', { name: SLAEGTSKAB }));
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.getByRole('tab', { name: FAMILIE, selected: true })).toBeOnTheScreen();
   expect(view.getByText('Denne generation')).toBeOnTheScreen();
   expect(useStore.getState()).toMatchObject({ focusId: '303', ditSammenlignAaben: false, senestSet: ['303'] });
@@ -1955,7 +1974,7 @@ test('første tryk fra en anden fane genoptager visningen', async () => {
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
   fireEvent.press(view.getByRole('button', { name: /^Kort, tab/ }));
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.getByRole('tab', { name: SLAEGT, selected: true })).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('303');
 });
@@ -2045,7 +2064,7 @@ test('Vis i stamtræ uden identitet viser træet, ikke introduktionen', async ()
   expect(view.queryByText('Hvem er du i Aarbogen?')).toBeNull();
   expect(useStore.getState()).toMatchObject({ focusId: '202', meId: null });
   fireEvent.press(view.getByRole('button', { name: /^Kort, tab/ }));
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   expect(view.getByText('Hvem er du i Aarbogen?')).toBeOnTheScreen();
 });
 
@@ -2342,7 +2361,7 @@ test('Dit stamtræs valgte forbindelse påvirker hverken slægtens træ eller fo
   expect(view.queryByText('JA · 3 LED')).toBeNull();
   expect(useStore.getState()).toMatchObject({ aktivtTrae: 'slaegt', focusId: '404', relB: '505' });
   expect(selectDitFokus(useStore.getState())).toBe('101');
-  fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Stamtræ, tab/ }));
   fireEvent.press(view.getByRole('button', { name: SLAEGTSKAB }));
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
   expect(useStore.getState().traeer.slaegt.focusId).toBe('404');

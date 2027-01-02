@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { KortFiltre } from '../../data/kortFiltre';
 import type { Slaegt } from '../../data/slaegter';
-import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space } from '../../theme/tokens';
 
 // Pillen er synligt lavere end trykfladen; hitSlop giver de manglende punkter over og under.
 const LODRET_SLOP = Math.ceil((NavigationSize.pressTarget - NavigationSize.mapChip) / 2);
@@ -30,18 +30,19 @@ export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalU
   const [arkSynligt, saetArkSynligt] = useState(false);
   const [periodeArk, saetPeriodeArk] = useState(false);
   const { periode, visUdenAar } = filtre;
-  const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Periode ▾';
+  const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Alle år ▾';
   const valgbareLinjer = useMemo(() => synligeLinjer(linjer ?? []), [linjer]);
   const valgtLinje = valgbareLinjer.find(({ linje }) => linje === filtre.linje);
   const [lagArk, saetLagArk] = useState(false);
   const lagTilbage = filtre.lag.length < KORT_LAG.length;
-  const lagTekst = lagTilbage ? `Lag · ${filtre.lag.length} af ${KORT_LAG.length}` : 'Lag';
+  const lagTekst = lagTilbage ? `${filtre.lag.length} af ${KORT_LAG.length} slags ▾` : 'Alt ▾';
   const [slaegtArk, saetSlaegtArk] = useState(false);
   const valgteNavne = slaegter.filter(({ slug }) => filtre.slaegter.includes(slug)).map(({ navn }) => navn);
   const slaegtTekst = aner?.valgt ? `${aner.navn} ▾` : valgteNavne.length === 0 ? 'Alle slægter ▾'
     : valgteNavne.length === 1 ? valgteNavne[0] : `${valgteNavne[0]} + ${valgteNavne.length - 1}`;
   // En linje hører til én slægt, så den falder væk, når slægterne skifter.
   const vaelgSlaegter = (slugs: string[]) => onFiltre({ ...filtre, slaegter: slugs, linje: null });
+  const foran = (ord: string, valgt: boolean) => <BtnLabel color={valgt ? Colors.inkOnInverse : Colors.inkMuted} style={styles.foran}>{ord}</BtnLabel>;
   const linjeTekst = valgtLinje ? linjeNavn(valgtLinje) : 'Linje ▾';
 
   return (
@@ -58,6 +59,7 @@ export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalU
               accessibilityState={{ selected: valgteNavne.length > 0, expanded: slaegtArk }}
               hitSlop={SLOP} style={[styles.tryk, styles.etiket]}
               onPress={() => { Keyboard.dismiss(); saetSlaegtArk(true); }}>
+              {foran('Viser', valgteNavne.length > 0)}
               <BtnLabel color={valgteNavne.length > 0 ? Colors.inkOnInverse : Colors.ink}>{slaegtTekst}</BtnLabel>
             </Pressable>
             {valgteNavne.length > 0 && (
@@ -94,6 +96,13 @@ export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalU
             </Pressable>
           )}
         </View>}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Med ${lagTekst}`}
+          accessibilityState={{ selected: lagTilbage, expanded: lagArk }}
+          hitSlop={SLOP} style={[styles.pille, styles.tryk, styles.etiket, lagTilbage && styles.valgt]}
+          onPress={() => { Keyboard.dismiss(); saetLagArk(true); }}>
+          {foran('Med', lagTilbage)}
+          <BtnLabel color={lagTilbage ? Colors.inkOnInverse : Colors.ink}>{lagTekst}</BtnLabel>
+        </Pressable>
         <View style={[styles.pille, periode && styles.valgt]}>
           <Pressable accessibilityRole="button" accessibilityLabel={periode ? `Periode ${periodeTekst}` : periodeTekst}
             accessibilityState={{ selected: !!periode, expanded: periodeArk }}
@@ -109,12 +118,6 @@ export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalU
             </Pressable>
           )}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={lagTekst}
-          accessibilityState={{ selected: lagTilbage, expanded: lagArk }}
-          hitSlop={SLOP} style={[styles.pille, styles.tryk, styles.etiket, lagTilbage && styles.valgt]}
-          onPress={() => { Keyboard.dismiss(); saetLagArk(true); }}>
-          <BtnLabel color={lagTilbage ? Colors.inkOnInverse : Colors.ink}>{lagTekst}</BtnLabel>
-        </Pressable>
       </ScrollView>
       {slaegtArk && (
         <KortSlaegtArk slaegter={slaegter} valgte={filtre.slaegter} aner={aner} onValgte={vaelgSlaegter} onLuk={() => saetSlaegtArk(false)} />
@@ -148,14 +151,16 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Border.medium,
     backgroundColor: Colors.surfaceRaised,
+    ...Shadow.card,
   },
-  valgt: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
+  valgt: { backgroundColor: Colors.ink, borderColor: Colors.ink }, // som på web: bordeaux er til det, man kan trykke på
   tryk: {
     minHeight: NavigationSize.mapChip,
     minWidth: NavigationSize.mapChip,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  etiket: { paddingHorizontal: Space[3] },
+  etiket: { paddingHorizontal: Space[3], flexDirection: 'row', gap: 4 },
+  foran: { fontFamily: Fonts.sans },
   fjern: { minWidth: NavigationSize.pressTarget },
 });

@@ -483,6 +483,13 @@ jobs:
           s=/tmp/pg-sock
           [ -S "$s/.s.PGSQL.$PGPORT" ] || s=$(psql -X -At -d postgres -c "SELECT split_part(current_setting('unix_socket_directories'),',',1)")
           PGHOST="$s" bash tests/sql/test-tillaeg-l2-ende-til-ende.sh ci_tillaeg_l2
+      # Det samme for godser og embeder (7b L3, opgave 6), og hver konflikt holdt op mod serverens eget nej. Baser ci_tillaeg_l3p_*.
+      - name: Importkæden · pakken med godser og embeder
+        if: ${{ !cancelled() }}
+        run: |
+          s=/tmp/pg-sock
+          [ -S "$s/.s.PGSQL.$PGPORT" ] || s=$(psql -X -At -d postgres -c "SELECT split_part(current_setting('unix_socket_directories'),',',1)")
+          PGHOST="$s" bash tests/sql/test-tillaeg-l3-pakke.sh ci_tillaeg_l3p
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
@@ -760,7 +767,7 @@ jobs:
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
       # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, navneformer, ti-aar-efter-doeden, tillaeg-kerne, slaegtsnavn-mandslinje, tillaeg-nye-personer, udsnit-622 og tillaeg-l2 er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Upgrade-testen af den nyeste blok, redaktion-knapper, kører i jobbet bogtekst-db på prods SQL.
+      # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-l3, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -769,36 +776,6 @@ jobs:
       - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
-      - name: Tillægskernen · kontrolsum og status på friske baser med hver sin sortering (#883)
-        # GitHubs maskiner svinger over det dobbelte i fart. Kravene ganges derfor med 3 her; de rigtige prøves lokalt og før udrulningen.
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
-        # Kører også grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse, nye_fortryd og nye_slet: nye børn og ægtefæller i godkendelsen, dubletsøgningen, oprettelsen, ægteskabet, forældrene, afslutningen, fristen, fortrydelsen og »Slet helt« (blokken tillaeg-nye-personer).
-        # Gruppen frist_lukkes: en redaktør lukker fristen for én import (red_luk_import_vindue_nu).
-        run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
-      - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Kører også tests/sql/test-tillaeg-binding.sql: psql -f tests/sql/test-tillaeg-binding.sql på basen.
-        run: bash tests/sql/test-tillaeg-binding.sh ci_tillaeg_binding
-      - name: Skriveren til øvrige oplysninger · formen tekst_dato og fire regler på frisk base, mutationer og db-migrations.sql to gange (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Kører også tests/sql/test-tillaeg-l2.sql: psql -f tests/sql/test-tillaeg-l2.sql på basen.
-        run: bash tests/sql/test-tillaeg-l2.sh ci_tillaeg_l2
-      - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
-      - name: Fortrydelsesfristen lukkes i en pseudoterminal · tomt, forkert, for tidligt og rigtigt svar mod en rigtig base (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        run: bash tests/sql/test-luk-frist-terminal.sh ci_luk_frist
-      - name: Tillæg og redaktør på samme tid · 24 celler med to forbindelser, hver lås for sig, låseorden og fortrydelse (#883)
-        # Hver celle måler i pg_locks, hvem der venter på hvad, og er rød, hvis den ikke rammer sit vindue. Standsepunkterne findes kun i testbaserne.
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
-        run: bash tests/sql/test-tillaeg-to-sessioner.sh ci_tillaeg_to
-      - name: Tillæg ende til ende · opdigtede præsenslister fra tekst til base, også to efter hinanden med nye børn og ægtefæller (#883)
-        # De rigtige programmer hele vejen: parser, eksport, forslag, godkendelsesark, svar, pakke, prøvekørsel og skrivning. Læses som gæst og medlem;
-        # derefter slettes en omtalt person helt, og det første tillæg fortrydes. Fire sager med to lister kører samtidig i hver sin base (tillaeg_to_lister.py).
-        # Målingen af de nye bånds virkning kræver en socket og springes over her; arket får de tal, prøven venter, og udgivelsen holder dem op mod basen.
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        run: bash tests/sql/test-tillaeg-ende-til-ende.sh ci_tillaeg_ee
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
@@ -1261,9 +1238,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Hent prods SQL (kun det ene commit; hele historikken hentes kun i writer-jobbet)
-        run: |
-          git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-redaktion-knapper-upgrade.sh)"
-          git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40})$/\1/p' tools/tillaeg-kerne-ddl/udgangspunkt.sh | head -1)"
+        run: git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-tillaeg-l3-upgrade.sh)"
       - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
@@ -1272,23 +1247,25 @@ jobs:
             -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       - name: zsh til tørløbet af udrulningens kørescript
         run: sudo apt-get update -qq && sudo apt-get install -y zsh
-      - name: Fjern forhold og opret våben · opgradering fra prods skema, tilbagerulning og fuld verify; slægtsnavne i mandslinjen, ti år efter dødsfaldet, slægtsnavnenes skrivemåder, importen af ældre årbøger, fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
+      - name: Skriveren til godser og embeder · opgradering fra prods skema, fuld verify, bindingerne til bogens ord og importen af ældre årbøger; fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Prods SQL (PROD_SQL) står i testen, som stopper, når HEAD har en blok, prods SQL ikke har. Den kører også tests/sql/test-tillaeg-l2.sql,
-        # tests/sql/test-tillaeg-binding.sql og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
+        # Prods SQL (PROD_SQL) står i testen, som stopper, når HEAD har en blok, prods SQL ikke har. Den kører også tests/sql/test-tillaeg-l3.sql,
+        # og før-kontrollen, tilbagerulningen og tørløbet fra tools/tillaeg-l3-ddl/, og
+        # tests/sql/test-tillaeg-l2.sql, tests/sql/test-tillaeg-binding.sql og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
-          bash tests/sql/test-redaktion-knapper-upgrade.sh ci_rkopg
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-slaegtsnavn-mandslinje.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-ti-aar-efter-doeden.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-navneformer.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-fakta-laeseregel.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-redaktion-seneste.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-vielse-synlighed.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-vielse-tekst.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-slet-spaerring.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_rkopg_f -f tests/sql/test-ugift-union.sql
+          bash tests/sql/test-tillaeg-l3-upgrade.sh ci_l3opg
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-fakta-laeseregel.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-redaktion-seneste.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-vielse-synlighed.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-vielse-tekst.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-slet-spaerring.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-ugift-union.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-navneformer.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-ti-aar-efter-doeden.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-slaegtsnavn-mandslinje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-redaktion-knapper.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg
@@ -1319,6 +1296,107 @@ jobs:
       - name: Sletning af bogens tekst · samtidighed, begge rækkefølger (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst-samtidig.sh ci_btsam
+
+  tillaeg-db:
+    name: 'tillæg #883 · kerne, program og samtidighed · PostgreSQL 17'
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    # Egne jobs (#883): sammen med writer-jobbets øvrige prøver nåede de ikke at blive færdige på 45 minutter.
+    timeout-minutes: 45
+    env:
+      R_ENABLE_JIT: 0  # korte R-processer: ellers går halvdelen af tiden til at oversætte R-koden
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Hent SQL'en fra før tillægskernen (kun det ene commit; hele historikken hentes kun i writer-jobbet)
+        run: git fetch -q --depth=1 origin "$(sed -nE 's/^UDEN_KERNE=([0-9a-f]{40}).*/\1/p' tests/sql/test-tillaeg-binding.sh)"
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with: {use-public-rspm: true}
+      - run: Rscript -e 'install.packages(c("DBI","RPostgres","jsonlite","digest","processx"))'
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+      - name: Tillægskernen · kontrolsum og status på friske baser med hver sin sortering (#883)
+        # GitHubs maskiner svinger over det dobbelte i fart. Kravene ganges derfor med 3 her; de rigtige prøves lokalt og før udrulningen.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        # Kører også grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse, nye_fortryd og nye_slet: nye børn og ægtefæller i godkendelsen, dubletsøgningen, oprettelsen, ægteskabet, forældrene, afslutningen, fristen, fortrydelsen og »Slet helt« (blokken tillaeg-nye-personer).
+        # Gruppen frist_lukkes: en redaktør lukker fristen for én import (red_luk_import_vindue_nu).
+        run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
+      - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Kører også tests/sql/test-tillaeg-binding.sql: psql -f tests/sql/test-tillaeg-binding.sql på basen.
+        run: bash tests/sql/test-tillaeg-binding.sh ci_tillaeg_binding
+      - name: Skriveren til øvrige oplysninger · formen tekst_dato og fire regler på frisk base, mutationer og db-migrations.sql to gange (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Kører også tests/sql/test-tillaeg-l2.sql: psql -f tests/sql/test-tillaeg-l2.sql på basen.
+        run: bash tests/sql/test-tillaeg-l2.sh ci_tillaeg_l2
+      - name: Skriveren til godser og embeder · regeltypen structural_relation og dens binding på frisk base, mutationer og db-migrations.sql to gange (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Kører også tests/sql/test-tillaeg-l3.sql: psql -f tests/sql/test-tillaeg-l3.sql på basen.
+        run: bash tests/sql/test-tillaeg-l3.sh ci_tillaeg_l3 regler
+      - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
+      - name: Fortrydelsesfristen lukkes i en pseudoterminal · tomt, forkert, for tidligt og rigtigt svar mod en rigtig base (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-luk-frist-terminal.sh ci_luk_frist
+      - name: Tillæg og redaktør på samme tid · 24 celler med to forbindelser, hver lås for sig, låseorden og fortrydelse (#883)
+        # Hver celle måler i pg_locks, hvem der venter på hvad, og er rød, hvis den ikke rammer sit vindue. Standsepunkterne findes kun i testbaserne.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        run: bash tests/sql/test-tillaeg-to-sessioner.sh ci_tillaeg_to
+      - name: Tillæg ende til ende · opdigtede præsenslister fra tekst til base, også to efter hinanden med nye børn og ægtefæller (#883)
+        # De rigtige programmer hele vejen: parser, eksport, forslag, godkendelsesark, svar, pakke, prøvekørsel og skrivning. Læses som gæst og medlem;
+        # derefter slettes en omtalt person helt, og det første tillæg fortrydes. Fire sager med to lister kører samtidig i hver sin base (tillaeg_to_lister.py).
+        # Målingen af de nye bånds virkning kræver en socket og springes over her; arket får de tal, prøven venter, og udgivelsen holder dem op mod basen.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-ende-til-ende.sh ci_tillaeg_ee
+
+  tillaeg-l3-db:
+    name: 'tillæg #883 · godser og embeder · PostgreSQL 17'
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    # Egne jobs (#883): sammen med writer-jobbets øvrige prøver nåede de ikke at blive færdige på 45 minutter.
+    timeout-minutes: 45
+    env:
+      R_ENABLE_JIT: 0  # korte R-processer: ellers går halvdelen af tiden til at oversætte R-koden
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with: {use-public-rspm: true}
+      - run: Rscript -e 'install.packages(c("DBI","RPostgres","jsonlite","digest","processx"))'
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+      - name: Godser og embeder · trinnene nyt_maal og forhold, to forbindelser og mutationer (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-l3.sh ci_tillaeg_l3t trin
+      - name: Godser og embeder · afslutning, frist, fortrydelse, ny udgivelse og to tillæg efter hinanden, mutationer (#883)
+        # Prøven kræver 109 forhold på under 10 sekunder; kravet ganges med 3 her som for kernen.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        run: bash tests/sql/test-tillaeg-l3-afslut.sh ci_tillaeg_l3a
 
   narrative-record-contract-db:
     name: 'narrative record #152 · PostgreSQL 17'
@@ -1523,7 +1601,7 @@ jobs:
   # (ci_lokalt.py stopper, hvis det mangler). Et job, `changes` har sprunget over, tæller som i orden.
   samlet:
     name: CI samlet
-    needs: [changes, node, r, python, evidence-promotion-db, interpretation-proposal-db, writer-1939-v50-db, reimport-migration-db, bogtekst-db, bogtekst-samtidig-db, narrative-record-contract-db]
+    needs: [changes, node, r, python, evidence-promotion-db, interpretation-proposal-db, writer-1939-v50-db, reimport-migration-db, bogtekst-db, bogtekst-samtidig-db, tillaeg-db, tillaeg-l3-db, narrative-record-contract-db]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

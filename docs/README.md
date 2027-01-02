@@ -42,6 +42,7 @@ i historiske planer og afsluttede reviews.
 | [`runbooks/sikkerhedskopi.md`](runbooks/sikkerhedskopi.md) | Den faste, krypterede sikkerhedskopi af database og billeder: kommandoer, fejlkoder og lokal gendannelse. |
 | [`runbooks/bogtekst-sletning-prod.md`](runbooks/bogtekst-sletning-prod.md) | Sletning af bogens tekst om en slettet nulevende: udrulning, mærkning af en kilde, sletning og hvad der aldrig kan fortrydes. |
 | [`runbooks/2026-12-26-klassisk-import-ddl.md`](runbooks/2026-12-26-klassisk-import-ddl.md) | Databaseændringen for import af ældre årbøger: udrulning, låse, fejlkoder og tilbagerulning. |
+| [`runbooks/2027-01-02-tillaeg-l3-ddl.md`](runbooks/2027-01-02-tillaeg-l3-ddl.md) | Godser og embeder fra årbogen 2018-20 (7b L3): databaseændringen, importen, fejlkoder og redaktørens regler, mens importen kan fortrydes. Ikke kørt i prod endnu. |
 | [`runbooks/gendan-fra-sikkerhedskopi.md`](runbooks/gendan-fra-sikkerhedskopi.md) | Når noget er slettet ved en fejl, eller hele Supabase-projektet er væk: gendan uden at åbne for nulevende, skjulte eller slettede. |
 
 ## 🔧 Data-pipelines

@@ -12,7 +12,7 @@ const { hoejde: H, trin: TRIN, grenLed: GREN_LED } = TRAE;
 type PersonSlaegter = ReturnType<typeof personSlaegter>;
 
 // Våben i farve (projektejeren 1/1-2027). Har personen intet, eller flere slægter, står der intet våben.
-function Vaaben({ model, id, slaegt, size, ellers = null }: { model: Model; id: string; slaegt: PersonSlaegter; size: number; ellers?: React.ReactNode }) {
+export function Vaaben({ model, id, slaegt, size, ellers = null }: { model: Model; id: string; slaegt: PersonSlaegter; size: number; ellers?: React.ReactNode }) {
   const linjeIder = vaabenLinjeIder(model, id);
   if (slaegt.length !== 1 || !linjeIder) return <>{ellers}</>;
   return <SlaegtsMaerke slaegt={slaegt[0].slaegt as Slaegt} linjeIder={linjeIder} size={size} monogram={ellers} />;

@@ -3,8 +3,15 @@
 ## 2027-01-02 — Stamtræet vises, før alle slægter er hentet
 
 En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten alene, og resten hentes i baggrunden, også for redaktøren. Når resten kommer, flytter intet sig; højst kommer et antal søskende eller
-børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« nederst på skærmen, og det sker, når resten er der.
+børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« over træet, og det sker, når resten er der.
 Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Hastigheden i prod er ikke målt endnu (#622). Ingen databaseændring.
+
+## 2027-01-02 — Ny menu og forside, og kort og stamtræ som i de godkendte prøver
+
+Menuen er nu **Slægter · Stamtræ · Kort · Søg** i samme rækkefølge på web og i appen. `/slaegter` viser alle slægter, og forsiden viser højst seks: dem, man følger, derefter dem, man senest har
+besøgt. Kortet på web fylder nu hele fladen: valgene er piller øverst, tidslinjen ligger fast nederst, og panelet til højre fortæller, hvad kortet viser; på telefon er det et ark i bunden.
+Stamtræet fylder også hele fladen med valgene i hjørnerne, og personpanelet viser forældre, ægteskaber og børn. »Gennemse hele slægten« er flyttet ind i »Viser«. Appens kort har de samme
+piller med de samme ord. Kartouche, kompas og målestok er væk fra de store webkort. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
 
 ## 2027-01-02 — Personens side i Redaktionen siger, hvilken årbog den er fra (#552)
 
@@ -68,6 +75,12 @@ når den er travl. Skiftet fra slægtens side til stamtræet er langsommere før
 Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slægt er valgt. Slægterne er selv med øverst i resultatet med våben og link. »Søg i [slægt]« på slægtens
 side åbner søgningen med slægten valgt, og de samme personer tæller med som på slægtens forside. Besiddelserne følger slægten. En person med et kort navn (»NN«) får en linje, der siger, hvem
 personen er gift med eller barn af. På web står valget i adressen (`/soeg?slaegt=ask,birk`). Trin A1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
+## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
+
+Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 

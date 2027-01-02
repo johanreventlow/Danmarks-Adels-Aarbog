@@ -1,7 +1,7 @@
 // Stamtræet tegnes af slægtens udsnit, mens hele registret er på vej (#622 punkt 1b, trin 2). Det, der kræver resten, venter som data og ikke som en
 // funktion: den ville bruge den gamle model. Højst én ting venter, og den glemmes, når læseren gør noget andet i træet, eller adressen skifter. Udføres af StortTrae (»midte« af Folgesvend) efter den første tegning med hele registret.
 export type Ventende =
-  | { slags: 'vaelg' | 'veje' | 'midte'; id: string }
+  | { slags: 'vaelg' | 'panel' | 'veje' | 'midte'; id: string }
   | { slags: 'aarbog' } // kolonnerne er valgt; de tegnes af sig selv
   | { slags: 'gren'; vej: string[] }
   | { slags: 'iFamilie'; a: string | null; b: string }; // a: null er »mig«, som udsnittet ikke kender

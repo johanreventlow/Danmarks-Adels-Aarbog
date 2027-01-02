@@ -54,6 +54,7 @@ export * from './slaegtsrod';
 export * from './slaegter';
 export * from './slaegtsregister';
 export * from './slaegtsvisning';
+export * from './forsideSlaegter';
 export * from './slaegtslinjevalg';
 export * from './entityDescriptions';
 export * from './presensLabels';

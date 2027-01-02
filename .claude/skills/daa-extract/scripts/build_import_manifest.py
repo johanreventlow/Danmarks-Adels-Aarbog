@@ -1989,7 +1989,7 @@ L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule
 TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
 #: Serverens rækkefølge i et tillæg: godkendelsen først, personen før hans fakta, og et forslag er godkendt, før det skrives. Ukendte trin kommer sidst.
-TILLAEG_TRIN_RAEKKEFOELGE = ("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse")
+TILLAEG_TRIN_RAEKKEFOELGE = ("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse", "nyt_maal", "forhold")
 #: Trinnene, hvor alt står på den nye persons kort i godkendelsen.
 TILLAEG_TOMME_TRIN = ("ny_person", "ny_familie", "nyt_barn")
 #: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato. Formen

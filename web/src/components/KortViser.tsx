@@ -1,18 +1,12 @@
 // »Viser« på det fælles kort: alle slægter, op til fire slægter eller en persons steder. Søgefeltet finder steder, slægter og personer.
 import { MAKS_KORTSLAEGTER, slaegtsvalg, soeg, STANDARD_FILTRE, matchNavn, type Kortkreds, type KortStedSamlet } from '@daa/core';
-import { useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import type { Slaegt } from '../data/nav';
 import type { Model } from '../data/types';
-import { T } from '../theme';
-import { kortChipStil } from './kortChipStil';
+import { SlaegtsMaerke } from './SlaegtsMaerke';
 
 const MAKS = 6; // pr. gruppe i søgningen
 const INGEN: never[] = [];
-const overskrift: CSSProperties = { margin: '10px 0 4px', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.inkMuted };
-const raekke: CSSProperties = { display: 'block', width: '100%', minHeight: 44, padding: '6px 4px', border: 0, borderBottom: `1px solid ${T.line}`, background: 'none', textAlign: 'left', cursor: 'pointer', fontFamily: T.serif, fontSize: 16, color: T.ink };
-const note: CSSProperties = { margin: '8px 0 0', fontSize: 13, color: T.inkMuted };
-const KREDSE: [Kortkreds, string][] = [['egne', 'Egne steder'], ['aner', 'Aner'], ['familier', 'Aner med familier']];
-
 export function KortViser({ model, slaegter, steder, valgte, person, mig, onSlaegter, onPerson, onSted }: {
   model: Model; slaegter: readonly Slaegt[]; steder: readonly KortStedSamlet[];
   valgte: readonly string[];
@@ -32,54 +26,56 @@ export function KortViser({ model, slaegter, steder, valgte, person, mig, onSlae
   const fuldt = valgte.length >= MAKS_KORTSLAEGTER;
   const { vist, flere } = slaegtsvalg(slaegter, valgte, '');
   const gruppe = (titel: string, alle: readonly unknown[], raekker: ReactNode[]) => raekker.length > 0 && (
-    <section><h3 style={overskrift}>{titel}{alle.length > MAKS ? ` (${MAKS} af ${alle.length})` : ''}</h3>{raekker}</section>
+    <section><h3>{titel}{alle.length > MAKS ? ` (${MAKS} af ${alle.length})` : ''}</h3>{raekker}</section>
+  );
+  const maerke = (s: Slaegt) => <span className="ks-maerke" aria-hidden="true"><SlaegtsMaerke slaegt={s} size={22} monogram={s.navn[0]} /></span>;
+  const valg = (er: boolean, titel: string, tekst: string, vaelg: () => void) => (
+    <button type="button" className={er ? 'ks-raekke er' : 'ks-raekke'} aria-pressed={er} onClick={vaelg}><span><b>{titel}</b><small>{tekst}</small></span></button>
   );
   return (
-    <div style={{ width: 'min(300px, 70vw)' }}>
-      <input type="search" aria-label="Søg sted, slægt eller person" placeholder="Søg sted, slægt eller person" value={tekst} onChange={(e) => setTekst(e.target.value)}
-        style={{ width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '0 12px', font: 'inherit', fontSize: 16, borderRadius: 8, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />
+    <>
+      <label className="ks-soeg">Sted, slægt eller person
+        <input type="search" placeholder="Fx et gods, et sogn eller et navn" value={tekst} onChange={(e) => setTekst(e.target.value)} />
+      </label>
       {fundne ? (
         <div aria-live="polite">
-          {gruppe('Steder', fundne.steder, fundne.steder.slice(0, MAKS).map((s) => <button key={s.noegle} type="button" style={raekke} onClick={() => onSted(s)}>{s.navn}</button>))}
-          {gruppe('Slægter', fundne.slaegter, fundne.slaegter.slice(0, MAKS).map(({ slaegt: { slug, navn } }) => {
-            const valgt = valgte.includes(slug);
+          {gruppe('Steder', fundne.steder, fundne.steder.slice(0, MAKS).map((s) => <button key={s.noegle} type="button" className="ks-raekke" onClick={() => onSted(s)}>{s.navn}</button>))}
+          {gruppe('Slægter', fundne.slaegter, fundne.slaegter.slice(0, MAKS).map(({ slaegt }) => {
+            const valgt = valgte.includes(slaegt.slug);
             return (
-              <button key={slug} type="button" disabled={fuldt && !valgt} style={{ ...raekke, ...(fuldt && !valgt ? { opacity: 0.5, cursor: 'default' } : {}) }}
-                onClick={() => { setTekst(''); if (!valgt) onSlaegter([...valgte, slug]); }}>{navn}</button>
+              <button key={slaegt.slug} type="button" className="ks-raekke" disabled={fuldt && !valgt}
+                onClick={() => { setTekst(''); if (!valgt) onSlaegter([...valgte, slaegt.slug]); }}>{maerke(slaegt)}{slaegt.navn}</button>
             );
           }))}
-          {fuldt && fundne.slaegter.length > 0 && <p style={note}>Højst fire slægter ad gangen.</p>}
+          {fuldt && fundne.slaegter.length > 0 && <p>Højst fire slægter ad gangen.</p>}
           {gruppe('Personer', fundne.personer, fundne.personer.slice(0, MAKS).map((p) => (
-            <button key={p.id} type="button" style={raekke} onClick={() => { setTekst(''); onPerson(p.id, 'egne'); }}>{p.name} <span style={{ fontFamily: T.sans, fontSize: 13, color: T.inkMuted }}>{p.years}</span></button>
+            <button key={p.id} type="button" className="ks-raekke" onClick={() => { setTekst(''); onPerson(p.id, 'egne'); }}>{p.name}<small>{p.years}</small></button>
           )))}
-          {fundne.steder.length + fundne.slaegter.length + fundne.personer.length === 0 && <p style={note}>Intet her hedder sådan.</p>}
+          {fundne.steder.length + fundne.slaegter.length + fundne.personer.length === 0 && <p>Intet her hedder sådan.</p>}
         </div>
       ) : (
         <>
-          {person && (
-            <section>
-              <h3 style={overskrift}>{model.byId[person.id]?.name}</h3>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {KREDSE.map(([k, navn]) => <button key={k} type="button" aria-pressed={person.kreds === k} style={kortChipStil(person.kreds === k)} onClick={() => onPerson(person.id, k)}>{navn}</button>)}
-              </div>
-            </section>
+          {valg(!person && valgte.length === 0, 'Alle slægter', 'Hele Aarbogen', () => onSlaegter([]))}
+          {mig && valg(person?.id === mig, 'Dine aner', 'Steder, dine forfædre var knyttet til eller ejede', () => onPerson(mig, 'aner'))}
+          {person && person.id !== mig && valg(true, model.byId[person.id]?.name ?? '', 'Personens steder', () => {})}
+          {slaegter.length > 1 && (
+            <div role="group" aria-label="Slægter">
+              <h3>Slægter <small>vælg op til fire</small></h3>
+              {vist.map((s) => {
+                const valgt = valgte.includes(s.slug), fra = fuldt && !valgt;
+                return (
+                  <label key={s.slug} className={fra ? 'ks-raekke slaaet-fra' : 'ks-raekke'}>
+                    <input type="checkbox" checked={valgt} disabled={fra} onChange={() => onSlaegter(valgt ? valgte.filter((x) => x !== s.slug) : [...valgte, s.slug])} />
+                    {maerke(s)}<span>{s.ikkeUdgivet ? `${s.navn} (ikke udgivet)` : s.navn}</span>
+                  </label>
+                );
+              })}
+            </div>
           )}
-          <h3 style={overskrift}>Slægter</h3>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            <button type="button" aria-pressed={!person && valgte.length === 0} style={kortChipStil(!person && valgte.length === 0)} onClick={() => onSlaegter([])}>Alle slægter</button>
-            {mig && <button type="button" aria-pressed={person?.id === mig && person.kreds === 'aner'} style={kortChipStil(person?.id === mig && person.kreds === 'aner')} onClick={() => onPerson(mig, 'aner')}>Dine aner</button>}
-            {slaegter.length > 1 && vist.map(({ slug, navn, ikkeUdgivet }) => {
-              const valgt = valgte.includes(slug);
-              return (
-                <button key={slug} type="button" aria-pressed={valgt} disabled={fuldt && !valgt} style={{ ...kortChipStil(valgt), ...(fuldt && !valgt ? { opacity: 0.5, cursor: 'default' } : {}) }}
-                  onClick={() => onSlaegter(valgt ? valgte.filter((s) => s !== slug) : [...valgte, slug])}>{ikkeUdgivet ? `${navn} (ikke udgivet)` : navn}</button>
-              );
-            })}
-          </div>
-          {flere > 0 && <p style={note}>{flere} flere. Søg for at finde dem.</p>}
-          {fuldt && <p style={note}>Højst fire slægter ad gangen.</p>}
+          {flere > 0 && <p>{flere} flere. Søg for at finde dem.</p>}
+          {fuldt && <p>Højst fire slægter ad gangen.</p>}
         </>
       )}
-    </div>
+    </>
   );
 }

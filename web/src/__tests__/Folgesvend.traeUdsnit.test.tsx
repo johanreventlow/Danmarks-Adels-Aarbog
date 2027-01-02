@@ -76,7 +76,7 @@ const harTrae = () => screen.queryByRole('group', { name: /^Stamtræet\./ }) !==
 const kortene = () => [...traeet().querySelectorAll<HTMLElement>('[data-noegle]')].map((k) => k.dataset.noegle!);
 const kort = (noegle: string) => traeet().querySelector<HTMLElement>(`[data-noegle="${noegle}"]`)!;
 const tryk = async (noegle: string) => { fireEvent.click(within(kort(noegle)).getByRole('link')); await ro(); };
-const valgt = () => screen.getByRole('group', { name: /^Valgt:/ }).getAttribute('aria-label')!.replace('Valgt: ', '');
+const valgt = () => navn(Number(traeet().querySelector('.st-k.valgt a[href^="/person/"]')!.getAttribute('href')!.split('/')[2]) - 920000); // kortets link går til personens side
 const navn = (n: number) => { const p = (fil.fuld.personer as unknown as { id: number; visning_navn: string; visning_fuldt_navn: string }[]).find((x) => x.id === 920000 + n)!; return p.visning_fuldt_navn || p.visning_navn; };
 const udsnitKald = () => mocks.rpc.mock.calls.filter(([f]) => f === 'public_slaegt_udsnit').length;
 const klik = async (n: string | RegExp) => { fireEvent.click(screen.getByRole('button', { name: n })); await ro(); };
@@ -177,7 +177,8 @@ describe('træet vises af slægtens udsnit, og resten hentes bagefter', () => {
   test('træets søgning og linjer giver de samme fund før og efter', async () => {
     await start(A);
     await waitFor(() => expect(harTrae()).toBe(true));
-    await klik(/Gennemse hele slægten/);
+    await klik(/^Viser/);
+    await klik('Gennemse hele slægten');
     const fund = () => [...document.querySelectorAll('main a[href*="/person/"], main a[href*="fokus="]')].map((a) => `${a.getAttribute('href')} ${a.textContent}`);
     const knapper = () => within(screen.getByRole('group', { name: 'Vis' })).getAllByRole('button').map((b) => b.textContent);
     const foer = [fund(), knapper()];
@@ -192,7 +193,7 @@ describe('træet vises af slægtens udsnit, og resten hentes bagefter', () => {
     await start(A);
     await waitFor(() => expect(harTrae()).toBe(true));
     const vist = () => within(screen.getByRole('dialog', { name: 'Start fra' })).queryByRole('button', { name: fremmed.visning_fuldt_navn || fremmed.visning_navn }) !== null;
-    await klik('Skift ▾');
+    await klik(/^Viser/);
     expect([vist(), laesSenestSet().includes(String(fremmed.id))]).toEqual([false, true]);
     await landResten();
     expect(vist()).toBe(true);
@@ -209,7 +210,8 @@ describe('træet vises af slægtens udsnit, og resten hentes bagefter', () => {
     mocks.bogmaerker = [N(1)];
     await start(A);
     await waitFor(() => expect(harTrae()).toBe(true));
-    await klik(/Gennemse hele slægten/);
+    await klik(/^Viser/);
+    await klik('Gennemse hele slægten');
     await klik(/^Bogmærker$/);
     const fund = () => screen.queryAllByRole('link', { name: new RegExp(navn(1)) }).length;
     expect(fund()).toBeGreaterThan(0);
@@ -389,5 +391,17 @@ describe('det, der venter på resten', () => {
     await klik('Prøv igen');
     await landResten();
     expect(valgt()).toBe(navn(8));
+  });
+  test('en forælder fra en anden slægt i personpanelets liste: træet bygges først om hende, når resten er der', async () => {
+    await start(`${A}?fokus=${N(2)}`);
+    await waitFor(() => expect(harTrae()).toBe(true));
+    await klik('Slægt');
+    await tryk('0+0');
+    await tryk('0');
+    const foer = kortene(), far = within(screen.getByRole('region', { name: 'Forældre' })).getByRole('link', { name: navn(3) });
+    fireEvent.click(far); await ro();
+    expect([kortene(), valgt(), screen.queryByText(HENTER) !== null]).toEqual([foer, navn(2), true]);
+    await landResten();
+    expect(valgt()).toBe(navn(3));
   });
 });

@@ -44,6 +44,13 @@ tt_manifest <- function(klasse, elementer, profil = "proeve-a", status_foer = tt
 tt_set <- function(rolle, t = tt_nul()$anon, synlige = list(-5, -6)) as.character(jsonlite::toJSON(c(list(rolle = rolle), t, list(synlige = synlige)), auto_unbox = TRUE))
 tt_nul <- function() lapply(c(anon = 1, medlem = 1), function(l) lapply(c(nulevende = 1, andre = 1), function(h) as.list(stats::setNames(rep(0L, length(tillaeg_taellinger)), tillaeg_taellinger))))
 
+# Gør en pakke til en med forhold: de tre ekstra tællinger og rækkerne, afslutningen skal melde.
+tt_med_forhold <- function(antal = list(relation = 1L), forhold = 0L, godser = 0L) function(p) {
+  for (l in names(p$forventet_vaekst)) for (h in names(p$forventet_vaekst[[l]])) p$forventet_vaekst[[l]][[h]] <- c(p$forventet_vaekst[[l]][[h]],
+    list(forhold = if (h == "andre") forhold else 0L, godser = if (h == "andre") godser else 0L, organisationer = 0L))
+  c(p, list(skrevne_raekker = antal))
+}
+
 # Skriver en pakke og giver {sti, sha}. `aendr` retter pakken, før den får sin sum; `elementer` er elementerne i de to første manifester.
 tt_skriv <- function(formaal = "udgiv", manifester = NULL, aendr = identity, autoriseret = TRUE, efter = function(mappe) NULL) {
   mappe <- tempfile("tillaeg-"); dir.create(mappe)
@@ -449,6 +456,55 @@ test_that("for_mange_oplysninger: 801 oplysninger over to manifester stopper, f�
   p <- tt_program(function() koer_tillaeg(tillaeg_laes_pakke(f$sti, f$sha, "apply", "udgiv"), "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_match(p$ud, "^STOP TILLAEG_FOR_MANGE_OPLYSNINGER: 801 oplysninger: "); expect_length(base$kald(), 0L)
   expect_identical(tt_koer(tt_base(), tt_pakke(manifester = tt_n(800L)))$status, "publiceret")
+})
+
+test_that("loftet tæller også godser og embeder, og de nye mål kommer før dem", {
+  maal <- paste0("tillaeg:nyt_maal:", tt_hex("a")); slut <- tt_manifest("import_activate", "import-activate:proeve")
+  pakke <- function(n) list(tt_manifest("tillaeg", "tillaeg:godkendelse:proeve"),
+    tt_manifest("tillaeg", c("tillaeg:faktum:a1", maal, sprintf("tillaeg:forhold:f%04d", seq_len(n)))), slut)
+  stop <- function(m, aendr = tt_med_forhold()) tryCatch({ tt_pakke(manifester = m, aendr = aendr); "gik igennem" }, error = function(e) e$detalje)
+  # Et nyt mål er ikke en oplysning for sig.
+  expect_identical(stop(pakke(800L)), "801 oplysninger"); expect_identical(stop(pakke(799L)), "gik igennem")
+  expect_identical(stop(list(tt_manifest("tillaeg", c("tillaeg:godkendelse:proeve", "tillaeg:forhold:f1", maal)), slut)), "trinnenes rækkefølge")
+  expect_match(stop(pakke(1L), identity), "^skrevne_raekker")
+  expect_match(stop(list(tt_manifest("tillaeg", c("tillaeg:godkendelse:proeve", "tillaeg:faktum:a1")), slut)), "^skrevne_raekker")
+})
+
+test_that("en halvt skrevet import med forhold kan fortrydes: tællingerne nævner forhold, og rækkerne har intet fast antal", {
+  uden <- function(p) { p <- tt_med_forhold()(p); p$skrevne_raekker <- NULL; p }
+  for (aendr in list(uden, tt_med_forhold())) expect_no_error(tt_pakke(formaal = "fortryd", aendr = aendr))
+  kald <- tt_base(svar = list(tillaeg_tael = function(args, nr) { t <- tt_nul()$anon; for (h in names(t)) t[[h]] <- c(t[[h]], forhold = 0L, godser = 0L, organisationer = 0L); tt_set(args[[3L]], t) }))
+  expect_identical(tt_koer(kald, tt_pakke(formaal = "fortryd", aendr = uden))$status, "fortrudt")
+})
+
+test_that("en pakke med forhold måler også forhold, godser og organisationer, og afslutningens rækker skal være pakkens", {
+  m <- list(tt_manifest("tillaeg", c("tillaeg:godkendelse:proeve", paste0("tillaeg:nyt_maal:", tt_hex("a")), "tillaeg:forhold:f1")), tt_manifest("import_activate", "import-activate:proeve"))
+  tael <- function(forhold) function(args, nr) { t <- tt_nul()$anon; for (h in names(t)) t[[h]] <- c(t[[h]], forhold = 0L, godser = 7L, organisationer = 7L)
+    if (nr > 2L) { t$andre$forhold <- forhold; t$andre$godser <- 8L }; tt_set(args[[3L]], t) }
+  antal <- list(relation = 1L, assertion = 1L, citation = 1L, conclusion = 1L, private.interpretation_promotion = 1L, estate = 1L)
+  koer <- function(forhold = 1L, a = antal) {
+    base <- tt_base(svar = list(tillaeg_tael = tael(forhold), tillaeg_afslut = function(args, nr) as.character(jsonlite::toJSON(list(antal = a, visning_aendret = list()), auto_unbox = TRUE))))
+    svar <- tt_koer(base, tt_pakke(manifester = m, aendr = tt_med_forhold(antal, forhold = 1L, godser = 1L)))
+    if (tt_kode(svar) != "publiceret") expect_false("commit" %in% base$kald())
+    paste(tt_kode(svar), svar$detalje)
+  }
+  expect_match(koer(), "^publiceret")
+  # Kun en pakke med forhold beder tællingen om de tre ekstra slags.
+  for (forhold in c(TRUE, FALSE)) {
+    bedt <- character()
+    base <- tt_base(svar = list(tillaeg_tael = function(args, nr) { bedt <<- c(bedt, args[[2L]]); (if (forhold) tael(1L) else function(args, nr) tt_set(args[[3L]], tt_nul()$anon))(args, nr) }))
+    try(tt_koer(base, if (forhold) tt_pakke(manifester = m, aendr = tt_med_forhold(antal, forhold = 1L, godser = 1L)) else tt_pakke()), silent = TRUE)
+    expect_true(length(bedt) > 0L && all(startsWith(bedt, "{\"forhold\":true,") == forhold))
+  }
+  expect_match(koer(forhold = 2L), "anon andre forhold: 2, ventet 1", fixed = TRUE)
+  expect_match(koer(a = replace(antal, "private.interpretation_promotion", list(0L))), "TILLAEG_VAEKST rækker i private.interpretation_promotion: 0, ventet 1", fixed = TRUE)
+  expect_match(koer(a = c(antal, organisation = 1L)), "rækker i organisation: 1, ventet 0", fixed = TRUE)
+})
+
+test_that("fejlens element vises for forhold og nye mål, når det kun er en nøgle", {
+  vist <- function(e) tillaeg_ren_detalje("TILLAEG_FORHOLD_FINDES", paste0("element=", e))$tekst
+  for (e in c("tillaeg:forhold:5555aaaa-5555-4555-8555-55555555aaaa", paste0("tillaeg:nyt_maal:", tt_hex("a")))) expect_identical(vist(e), paste0("element=", e))
+  for (e in c("tillaeg:forhold:ottilia", "tillaeg:nyt_maal:ottilia", paste0("tillaeg:nyt_maal:", tt_hex("a"), "b"))) expect_identical(vist(e), "")
 })
 
 test_that("pakken prøves, før programmet forbinder", {

@@ -63,7 +63,7 @@ test('kortet viser slægtens besiddelser, uden hele registret', async ({ page })
   const set = await mock(page);
   await page.goto('/slaegt/ask/besiddelser?visning=kort');
   await expect(page.getByText(/Ask/).first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/^1 sted kortlagt/)).toBeVisible(); // kun Asks gård, ikke den uden kendt ejer
+  await expect(page.getByText('1 sted', { exact: true })).toBeVisible(); // kun Asks gård, ikke den uden kendt ejer
   await page.waitForLoadState('networkidle');
   expect([antal(set, 'public_slaegt_udsnit'), ...hele(set)]).toEqual([1, 0, 0, 0]);
 });

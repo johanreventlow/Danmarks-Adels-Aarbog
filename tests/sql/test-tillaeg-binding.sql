@@ -89,7 +89,7 @@ BEGIN
     -- Uden triggeren (som ellers giver samme svar) er det funktionens egen kontrol, der skal afvise.
     PERFORM pg_temp.tb_tjek('add_interpretation_promotion_rule_version: '||r.navn,v=r.vil,v);
   END LOOP;
-  -- De tre regler er i kraft, og de øvrige er de samme otte som før. De fire fra tillaeg-l2 prøves i test-tillaeg-l2.sql.
+  -- De tre regler er i kraft, og de øvrige er de samme otte som før. De fire fra tillaeg-l2 og de syv fra tillaeg-l3 har deres egne prøver.
   SELECT string_agg(concat_ws('|',rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,value_kind,
            requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode),E'\n' ORDER BY rule_key COLLATE "C") INTO v
     FROM private.interpretation_promotion_rule WHERE rule_key IN ('person-occupation-v1','event-marriage-v1','event-divorce-v1');
@@ -99,7 +99,7 @@ BEGIN
     'person-occupation-v1|1|person.occupation|property|assertion|erhverv|text|t|f|t|active|text_assertion',v);
   SELECT string_agg(rule_key,',' ORDER BY rule_key COLLATE "C") INTO k FROM private.interpretation_promotion_rule
    WHERE rule_key NOT LIKE 'verify-%' AND rule_key NOT IN ('person-occupation-v1','event-marriage-v1','event-divorce-v1',
-     'person-floruit-v1','person-baptism-v1','person-burial-v1','person-decoration-v1');
+     'person-floruit-v1','person-baptism-v1','person-burial-v1','person-decoration-v1') AND rule_mode<>'structural_relation';
   PERFORM pg_temp.tb_tjek('de otte gamle regler',k='person-birth-v1,person-byname-v1,person-death-v1,person-name-v1,person-title-v1,relation-child-v1,relation-marriage-v1,relation-parent-v1',k);
 END $praedikat$;
 
@@ -319,7 +319,7 @@ BEGIN
   -- Krogen må ikke gøre de gamle bindinger langsomme: som SQL-funktion blev den planlagt ved hvert kald, og et tjek tog 35 gange så lang tid.
   -- Målt mod den samme krop uden krog; den rigtige forskel er 10-25 %, så grænsen er rummelig nok til en travl maskine.
   -- Uden tillægskernen er kroppen sql, med den plpgsql.
-  SELECT replace(replace(p.prosrc,'OR private.family_event_binding_ok(p_promotion_id)',''),'RETURN private.family_event_binding_ok(p_promotion_id);','RETURN false;'),l.lanname
+  SELECT replace(replace(replace(p.prosrc,' OR private.relation_binding_ok(p_promotion_id)',''),'OR private.family_event_binding_ok(p_promotion_id)',''),'RETURN private.family_event_binding_ok(p_promotion_id);','RETURN false;'),l.lanname
     INTO v_krop,v_sprog FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid='private.assertion_binding_current(uuid)'::regprocedure;
   EXECUTE format('CREATE FUNCTION pg_temp.tb_uden_krog(p_promotion_id uuid) RETURNS boolean LANGUAGE %I STABLE SET search_path=pg_catalog AS %L',v_sprog,v_krop);
   FOR r IN SELECT x FROM generate_series(1,3) x LOOP
@@ -329,7 +329,7 @@ BEGIN
     EXECUTE 'SELECT count(*) FILTER (WHERE pg_temp.tb_uden_krog(p.id)) FROM (SELECT id FROM private.interpretation_promotion ORDER BY id LIMIT 1000) p' INTO n;
     v_med:=least(v_med,t1-t0); v_uden:=least(v_uden,clock_timestamp()-t1);
   END LOOP;
-  PERFORM pg_temp.tb_tjek('krogen koster ikke tid for de gamle bindinger',v_krop NOT LIKE '%family_event%' AND v_med<5*v_uden,format('med krog %s, uden %s',v_med,v_uden));
+  PERFORM pg_temp.tb_tjek('krogen koster ikke tid for de gamle bindinger',v_krop NOT LIKE '%family_event%' AND v_krop NOT LIKE '%relation_binding%' AND v_med<5*v_uden,format('med krog %s, uden %s',v_med,v_uden));
   INSERT INTO tb_ok VALUES ('binding_uaendret');
 END $uaendret$;
 \echo 'OK binding_uaendret'

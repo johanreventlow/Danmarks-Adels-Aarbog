@@ -227,11 +227,11 @@ test('modellen hentes igen efter login, så RLS-beskyttede personer kommer med',
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(2));
 });
 
-test('gammel sti (/stamtrae) erstattes med den nye, og history.state bevares', async () => {
-  window.history.replaceState({ prevFocusId: '9' }, '', '/stamtrae');
+test('gammel sti (/arms) erstattes med den nye, og history.state bevares', async () => {
+  window.history.replaceState({ prevFocusId: '9' }, '', '/arms');
   mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
   render(<Folgesvend />);
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae', { replace: true, state: expect.objectContaining({ prevFocusId: '9' }) }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/vaaben', { replace: true, state: expect.objectContaining({ prevFocusId: '9' }) }));
 });
 
 test('/slaegtskab?a=<alias> erstattes med det kanoniske id; et ukendt id bliver stående', async () => {
@@ -297,8 +297,7 @@ test('/person/<id> er personsiden, ikke træet', async () => {
   mocks.fetchPersonDetail.mockResolvedValue({ bio: 'Om testpersonen', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
   render(<Folgesvend />);
   expect(await screen.findByText('Personside 1: Om testpersonen')).toBeTruthy();
-  expect(screen.queryByText('Stamtræ')).toBeNull(); // TreeView-mocken vises ikke
-  expect(screen.getByRole('link', { name: 'Personer' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByText('Stamtræ', { selector: 'main *' })).toBeNull(); // TreeView-mocken vises ikke
 });
 
 test('ukendt person siger det neutralt, ikke træet', async () => {
@@ -308,42 +307,39 @@ test('ukendt person siger det neutralt, ikke træet', async () => {
   expect(screen.getByText(/vises kun for indloggede/)).toBeTruthy();
 });
 
-test('kan slægtslisten ikke hentes, kan menuen stadig åbnes, prøves igen og lukkes med Esc', async () => {
+test('kan slægtslisten ikke hentes, kan »Skift slægt« stadig åbnes, prøves igen og lukkes med Esc', async () => {
   tabelfejl.navn = 'slaegt';
   glemBrugeren();
   try {
     window.history.replaceState({}, '', '/slaegt/reventlow');
     render(<Folgesvend />);
-    const nav = await screen.findByRole('navigation', { name: 'Hovedmenu' });
-    const knap = within(nav).getByRole('button', { name: /Slægter/ });
+    const knap = await screen.findByRole('button', { name: 'Skift slægt' });
     fireEvent.click(knap);
-    const panel = document.getElementById(knap.getAttribute('aria-controls')!)!;
+    const panel = document.getElementById('slaegter-menu')!;
     expect(within(panel).getAllByRole('link', { name: 'Reventlow' }).length).toBeGreaterThan(0);
     expect(await within(panel).findByText('De øvrige slægter kunne ikke hentes.')).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(document.activeElement).toBe(knap);
     fireEvent.click(knap);
     tabelfejl.navn = null;
-    const igen = document.getElementById(knap.getAttribute('aria-controls')!)!; // panelet tegnes forfra, når det åbnes
+    const igen = document.getElementById('slaegter-menu')!; // panelet tegnes forfra, når det åbnes
     fireEvent.click(await within(igen).findByRole('button', { name: /Prøv igen/ }));
     await waitFor(() => expect(screen.queryByText('De øvrige slægter kunne ikke hentes.')).toBeNull());
   } finally { tabelfejl.navn = null; }
 });
 
-test('Esc giver fokus til en knap, der stadig findes: Menu → Slægter, skift til bred skærm, Esc → Slægter-knappen', async () => {
+test('Esc giver fokus til noget, der stadig findes: »Skift slægt« på telefonen, skift til bred skærm, Esc → siden', async () => {
   smal.v = true;
   try {
     window.history.replaceState({}, '', '/slaegt/reventlow');
     const { rerender } = render(<Folgesvend />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Menu' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Slægter/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Skift slægt' }));
     expect(screen.getByLabelText('Find slægt')).toBeTruthy();
     smal.v = false;
     rerender(<Folgesvend />);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByLabelText('Find slægt')).toBeNull();
-    const nav = screen.getByRole('navigation', { name: 'Hovedmenu' });
-    expect(document.activeElement).toBe(within(nav).getByRole('button', { name: /Slægter/ }));
+    expect(document.activeElement).toBe(screen.getByRole('main'));
   } finally { smal.v = false; }
 });
 
@@ -412,6 +408,24 @@ describe('stamtræets fokus', () => {
       familiemedlemmer: [['1', '1', 'partner'], ['1', '2', 'barn'], ['2', '2', 'partner'], ['2', '3', 'barn'], ['2', '4', 'barn']]
         .map(([family_id, person_id, rolle]) => ({ family_id, person_id, rolle, ordinal: 1, konfidens: 'sikker' })),
     })));
+  });
+
+  test('menuens stamtræ uden valgt person spørger, hvem man vil begynde med, og går ikke til stamfaderen', async () => {
+    window.history.replaceState({}, '', '/stamtrae');
+    const { container } = render(<Folgesvend />);
+    expect(await screen.findByRole('heading', { name: 'Hvem vil du begynde med?' })).toBeTruthy();
+    expect(traeFokus(container)).toBeUndefined();
+    const menu = screen.getByRole('navigation', { name: 'Hovedmenu' });
+    expect(within(menu).getByRole('link', { name: 'Stamtræ' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('navigation', { name: 'Slægten Reventlow' })).toBeNull();
+  });
+
+  test('menuens stamtræ begynder med »mig« og bliver på tværs af slægterne, når detaljen lukkes', async () => {
+    window.localStorage.setItem('daa_me_id', '4');
+    window.history.replaceState({}, '', '/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+    expect(screen.queryByRole('heading', { name: 'Hvem vil du begynde med?' })).toBeNull();
   });
 
   test('personsiden flytter ikke stamtræets fokus', async () => {

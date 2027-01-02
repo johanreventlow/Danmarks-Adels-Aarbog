@@ -2,6 +2,19 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: de læste ord til et gods eller et embede står i importens autorisation (#883, 7b L3, 2027-01-02)
+
+- **Hvad:** Trinnet `forhold` får ord, der står i bogens forslag, som steder i teksten. En rolle eller periode, der er læst i sammenhængen (»s.å.«), står ikke i forslaget og kan ikke
+  klippes. Den sendes derfor selv i payloaden. Det afviger fra designets »payloaden bærer aldrig ordene«.
+- **Prisen:** Ordene bliver i `private.reimport_authorization.authorized_elements`. Den dækkes kun for kilder, der er mærket sletbare. DAA 2018-20 er ikke mærket, så efter »Slet helt« af en
+  person står de læste ord tilbage dér, som resten af bogens tekst gør. Kun systemet kan læse tabellen, og trinnet skriver kun om døde.
+- **Grænsen:** Står værdien som hele ord i forslaget, afvises den (`TILLAEG_LAEST_STAAR_I_TEKSTEN`). Bindingen gemmer kun dens sum, og kvittering og hændelse rummer ingen ord.
+- **Samme forhold skrives ikke to gange.** Har personen i forvejen et forhold til målet med samme rolle og periode, stopper udgivelsen (`TILLAEG_FORHOLD_FINDES`), også når perioden er skrevet
+  anderledes (»1712-31« og »1712–1731«), og når redaktøren siden har rettet forholdet: bogens udsagn står stadig på det. Den hellere stopper end skriver dobbelt; et menneske afgør det.
+- **Navnet på et nyt gods eller en ny organisation** dækkes aldrig. Det er allerede klassificeret som noget, der bliver.
+- **Et nyt gods er låst for redaktøren, til fristen er udløbet.** `red_saet_estate`, `red_flyt_estate_relation` og `red_sammenlaeg_estate` afviser med `ESTATE_IMPORT_AABEN`, så en fortrydelse
+  ikke løber ind i hendes rettelser. Rolle og periode på et enkelt forhold kan hun rette med det samme.
+
 ## BESLUTTET: den samlede plan: gør importerne færdige, gør klar til flere slægter, prøv metoden på én slægt mere, og vælg så retning (projektejeren, 2027-01-02)
 
 > Projektejeren bad 29/12 om en vurdering af, om projektet burde skrives om fra grunden, og 30/12 om én samlet plan, før der kodes mere. Claude og Codex vurderede
@@ -70,6 +83,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt efter prøver på forsiden:** dæmpede farver og årbogstone med farvestrejf (rød og blå konkurrerer med bordeaux), ensfarvet beige (utydelig), kobberstik og heraldisk skravering
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
+
+## BESLUTTET: kortets valg i adressen, et sted som start, og ægtefæller i slægtens søgning (projektejeren, 2027-01-02)
+
+- **Kortets valg må stå i adressen** (slægter, periode, en persons aner), så et kort kan deles, og Tilbage virker. **»Dine aner« kommer aldrig med i linket,** for det ville afsløre, hvem
+  man selv er i slægten. Valgene er query-parametre (ingen nye crawlbare adresser). Ikke bygget endnu.
+- **Ægtefæller uden egen slægt tæller med,** når søgningen afgrænses til en slægt. Sådan er det bygget.
+- **Et sted kan blive en egen start:** søgefeltet finder også steder og godser, og et sted får sin egen side (#652). Først når godser og embeder er lagt ind, og gentagelsesprøven er overstået.
+- **En periode bliver ikke en indgang.** Den er fortsat et filter på kortet.
 
 ## BESLUTTET: kortet på web og mobil viser alle slægter, valgte slægter eller en persons aner (projektejeren, 2027-01-02)
 

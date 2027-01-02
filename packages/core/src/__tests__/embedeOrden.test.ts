@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { egetStartAar, embedeAarTaeller } from '../embedeOrden';
+import { egetStartAar, embedeNoegleTaeller } from '../embedeOrden';
 
 describe('egetStartAar', () => {
   it('læser periodens første årstal', () => {
@@ -17,19 +17,28 @@ describe('egetStartAar', () => {
   });
 });
 
-describe('embedeAarTaeller', () => {
-  it('»s.å.« og tom periode arver årstallet fra embedet lige før i samme post', () => {
-    const aar = embedeAarTaeller();
-    expect(aar('1', '1753 (14. febr.)')).toBe(1753);
-    expect(aar('1', 's.å. (25. april)')).toBe(1753);
-    expect(aar('1', '1758 (6. dec.)')).toBe(1758);
-    expect(aar('1', null)).toBe(1758);
-    expect(aar('1', 's.å.-1847')).toBe(1758);
+describe('embedeNoegleTaeller', () => {
+  it('»s.å.« og tom periode arver fra embedet lige før i samme post', () => {
+    const n = embedeNoegleTaeller();
+    expect(n('1', '1753 (14. febr.)')).toBe(17530214);
+    expect(n('1', 's.å. (25. april)')).toBe(17530425);
+    expect(n('1', '1758 (6. dec.)')).toBe(17581206);
+    expect(n('1', null)).toBe(17581206);
+    expect(n('1', 's.å.-1847')).toBe(17581206);
+    expect(n('1', '1758')).toBe(17581206); // samme år uden dag: bliver stående efter den forrige
+    expect(n('1', '1760')).toBe(17600000);
   });
   it('arver ikke på tværs af udgaveposter, og uden forgænger er året ukendt', () => {
-    const aar = embedeAarTaeller();
-    expect(aar('1', '1833 (19. marts)')).toBe(1833);
-    expect(aar('2', 's.å. (17. aug.)')).toBeNull();
-    expect(aar('2', null)).toBeNull();
+    const n = embedeNoegleTaeller();
+    expect(n('1', '1833 (19. marts)')).toBe(18330319);
+    expect(n('2', 's.å. (17. aug.)')).toBeNull();
+    expect(n('2', null)).toBeNull();
+  });
+  it('læser dagen foran året, men ikke en dato, der kan høre til slutåret', () => {
+    const n = embedeNoegleTaeller();
+    expect(n('1', '7. april 1779')).toBe(17790407);
+    expect(n('2', '1753-58 (6. dec.)')).toBe(17530000);
+    expect(n('3', '1727 (20. jan.)-1730 (12. okt.)')).toBe(17270120);
+    expect(n('4', '1727 (24. ukendt)')).toBe(17270000);
   });
 });

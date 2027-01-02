@@ -1,4 +1,4 @@
-// »Steder i udsnittet« under slægtens kort (#820, R38-28): kortets segl kan ikke nås med tastatur eller skærmlæser, så de
+// »Steder i udsnittet« i kortets panel (#820, R38-28): kortets segl kan ikke nås med tastatur eller skærmlæser, så de
 // samme steder står som en liste med links. Virker også, når kortet selv ikke kan tegnes.
 import { useState } from 'react';
 import { kortStedRaekker, stederIUdsnit, type KortStedSamlet } from '@daa/core';
@@ -26,7 +26,7 @@ export function StederIUdsnittet({ steder, udsnit, personNavn, onPickPerson, onP
   );
   return (
     <section aria-labelledby="steder-i-udsnittet" style={{ padding: '4px 0 40px', maxWidth: 760 }}>
-      <h2 id="steder-i-udsnittet" style={{ margin: 0, fontFamily: T.serif, fontSize: 24, fontWeight: 600 }}>Steder i udsnittet</h2>
+      <h2 id="steder-i-udsnittet">Steder i udsnittet</h2>
       {!vist.steder.length && <p style={{ margin: '8px 0 0', fontSize: 15, color: T.inkMuted }}>Ingen steder her. Flyt kortet, eller zoom ud.</p>}
       <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>
         {vist.steder.map((s) => (

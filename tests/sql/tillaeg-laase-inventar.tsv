@@ -279,6 +279,30 @@
 2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
 2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
 2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
+2	private.tillaeg_trin_forhold	enforce_relation_evidence_target (trigger)	fact	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_forhold	enforce_relation_evidence_target (trigger)	relation	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_forhold	enforce_samme_som_invariants (trigger)	P2	eksklusiv	-
+2	private.tillaeg_trin_forhold	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
+2	private.tillaeg_trin_forhold	private.guard_identity_mutation_snapshot (trigger)	private.identity_mutation_generation	NO KEY UPDATE	singleton
+2	private.tillaeg_trin_forhold	private.lock_identity_people (trigger)	person	UPDATE	p.id IN (SELECT DISTINCT x FROM unnest(p_person_ids) x)
+2	private.tillaeg_trin_forhold	private.relation_postmarkering_guard (trigger)	anden:daa-postmarkering	eksklusiv	-
+2	private.tillaeg_trin_forhold	private.tillaeg_trin_forhold	assertion	KEY SHARE	citation.assertion_id
+2	private.tillaeg_trin_forhold	private.tillaeg_trin_forhold	assertion	KEY SHARE	conclusion.valgt_assertion_id
+2	private.tillaeg_trin_forhold	private.tillaeg_trin_forhold	private.interpretation	KEY SHARE	private.interpretation_promotion.interpretation_id
+2	private.tillaeg_trin_forhold	private.tillaeg_trin_forhold	private.interpretation_promotion_rule	KEY SHARE	private.interpretation_promotion.rule_key,rule_version
+2	private.tillaeg_trin_forhold	private.tillaeg_trin_forhold	source	KEY SHARE	citation.source_id
+2	private.tillaeg_trin_forhold	private.validate_estate_relation (trigger)	estate	NO KEY UPDATE	e.id = NEW.subjekt_id
+2	private.tillaeg_trin_forhold	private.validate_estate_relation (trigger)	estate	SHARE	e.id = NEW.objekt_id
+2	private.tillaeg_trin_forhold	private.validate_estate_relation (trigger)	estate	SHARE	e.id = NEW.subjekt_id
+2	private.tillaeg_trin_forhold	private.validate_polymorf_subjekt_findes (trigger)	fact	KEY SHARE	id=r.id
+2	private.tillaeg_trin_forhold	private.validate_polymorf_subjekt_findes (trigger)	family	KEY SHARE	id=r.id
+2	private.tillaeg_trin_forhold	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	private.tillaeg_trin_forhold	private.validate_polymorf_subjekt_findes (trigger)	person	KEY SHARE	id=r.id
+2	private.tillaeg_trin_forhold	regen_person_floruit (trigger)	person	NO KEY UPDATE	p.id = pid AND p.visning_floruit IS DISTINCT FROM final.floruit
+2	private.tillaeg_trin_forhold	regen_person_visning (trigger)	person	KEY SHARE	slaegtsnavn_karantaene.person_id
+2	private.tillaeg_trin_forhold	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
+2	private.tillaeg_trin_forhold	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_forhold	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	person	KEY SHARE	private.creation_import_disposition.person_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import	KEY SHARE	private.creation_import_godkendelse.import_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import_godkendelse	KEY SHARE	private.creation_import_disposition.import_id,koersel
@@ -334,6 +358,7 @@
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
 2	private.tillaeg_trin_nyt_barn	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
+2	private.tillaeg_trin_nyt_maal	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity.canonical_person_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity_event.canonical_person_id
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()

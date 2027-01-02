@@ -8,22 +8,25 @@ import { OverviewMapView } from '../OverviewMapView';
 
 type KortProps = {
   points: GeoPoint[]; periode?: unknown; visUdenAar?: boolean; fuldSkaerm?: boolean; filtre?: ReactNode;
-  filtreAabne?: boolean; onLukFiltre?: () => void; tomTekst?: string;
+  filtreAabne?: boolean; onLukFiltre?: () => void; tomTekst?: string; hele?: { bund?: ReactNode };
 };
 const geoMap = vi.fn((_props: KortProps) => null);
 // Mocken tegner filtrene og tomteksten, som det rigtige kort gør inde i rammen.
 vi.mock('../lazyMaps', () => ({
-  GeoMap: (props: KortProps) => { geoMap(props); return <div data-testid="kortmock">{props.filtre}{props.tomTekst}</div>; },
+  GeoMap: (props: KortProps) => { geoMap(props); return <div data-testid="kortmock">{props.filtre}{props.hele?.bund}{props.tomTekst}</div>; },
   MapFallback: () => null,
 }));
 afterEach(cleanup);
 
 const aabn = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
-const chip = (navn: string) => screen.getByRole('button', { name: new RegExp(navn) });
-const periodeTil = (til: string) => {
-  aabn('Periode');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: til } });
+const felt = (navn: string | RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name: new RegExp(navn) });
+const tal = (navn: string) => felt(navn).closest('label')!.textContent;
+const saetAar = (ende: 'Fra' | 'Til', aar: string) => {
+  const f = screen.getByRole('textbox', { name: `${ende} år` });
+  fireEvent.change(f, { target: { value: aar } });
+  fireEvent.blur(f);
 };
+const periodeTil = (til: string) => saetAar('Til', til);
 
 const punkt = (personId: string, aar: number | null): GeoPoint => ({
   placeId: personId, navn: 'Prøveby', lat: 55, lon: 12, kind: 'dåb', personId,
@@ -49,12 +52,12 @@ it('kombinerer periode, udaterede punkter og personernes linjer', () => {
   // GeoMap får de linjefiltrerede punkter; periode og »uden årstal« afgøres inde i kortet (samlKortSteder).
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, syd, uden, ude], periode: { fra: 1700, til: 1750 }, visUdenAar: true });
   // Overskriften tæller steder (samme koordinat = ét sted), ikke punkter.
-  expect(screen.getByText(/1700–1750.*2 steder kortlagt/)).toBeTruthy();
-  aabn('Hele slægten');
+  expect(screen.getByText(/1700–1750.*2 steder/)).toBeTruthy();
+  aabn(/^Viser/);
   aabn('Nordlinjen');
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, uden, ude], visUdenAar: true });
-  aabn('1700–1750');
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' }));
+  aabn(/^Med/);
+  fireEvent.click(felt('uden årstal 1'));
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ points: [nord, uden, ude], visUdenAar: false });
   expect(screen.getByText(/1700–1750.*1 sted/)).toBeTruthy();
 });
@@ -83,40 +86,40 @@ function lagModel(punkter?: GeoPoint[]): Model {
 
 it('tæller steder og viser begivenhedstal pr. lag; lag kan slås fra og til', () => {
   render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  expect(screen.getByText('1 sted kortlagt', { exact: false })).toBeTruthy();
-  aabn('Lag');
-  expect(chip('Fødsel').textContent).toBe('Fødsel1');
-  expect(chip('Død').textContent).toBe('Død1');
-  expect(chip('Vielse').textContent).toBe('Vielse1');
-  fireEvent.click(chip('Død'));
-  expect(chip('Død').getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByText('1 sted', { exact: false })).toBeTruthy();
+  aabn(/^Med/);
+  expect(tal('Fødsel')).toBe('Fødsel 1');
+  expect(tal('Død')).toBe('Død 1');
+  expect(tal('Vielse')).toBe('Vielse 1');
+  fireEvent.click(felt('Død'));
+  expect(felt('Død').checked).toBe(false);
   // En slukket chip beholder sit tal (hvad lagtændingen ville give).
-  expect(chip('Død').textContent).toBe('Død1');
-  expect(chip('Fødsel').textContent).toBe('Fødsel1');
-  expect(screen.getByText('1 sted kortlagt', { exact: false })).toBeTruthy();
+  expect(tal('Død')).toBe('Død 1');
+  expect(tal('Fødsel')).toBe('Fødsel 1');
+  expect(screen.getByText('1 sted', { exact: false })).toBeTruthy();
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ lag: ['foedsel', 'vielse', 'begravelse', 'gods'] });
 });
 
 it('alle lag slået fra giver beskeden om ingen steder og 0 i overskriften', () => {
   render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  aabn(/^Lag/);
+  aabn(/^Med/);
   for (const navn of ['Fødsel', 'Vielse', 'Død', 'Begravelse', 'Godser']) {
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(navn) }));
+    fireEvent.click(felt(navn));
   }
   expect(screen.getByText('Ingen steder med de valgte lag.')).toBeTruthy();
-  expect(screen.getByText('0 steder kortlagt', { exact: false })).toBeTruthy();
+  expect(screen.getByText('0 steder', { exact: false })).toBeTruthy();
   // Chipsene består, så lagene kan slås til igen.
-  expect(screen.getByRole('button', { name: /Fødsel/ })).toBeTruthy();
+  expect(felt('Fødsel')).toBeTruthy();
 });
 
 it('tæller ikke en vielse, hvor ingen partner er i den valgte linje', () => {
   const model = lagModel([hael('vielse', null, { unionId: 'f1', partnere: ['p2'] })]);
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  aabn('Hele slægten');
+  aabn(/^Viser/);
   aabn('Nordlinjen');
-  aabn(/^Lag/);
-  expect(screen.getByRole('button', { name: /Vielse/ }).textContent).toBe('Vielse0');
-  expect(screen.getByText('0 steder kortlagt', { exact: false })).toBeTruthy();
+  aabn(/^Med/);
+  expect(tal('Vielse')).toBe('Vielse 0');
+  expect(screen.getByText('0 steder', { exact: false })).toBeTruthy();
 });
 
 it('»uden årstal«-tallet tæller personer, ikke rå punkter eller steder, og kun tændte lag', () => {
@@ -130,15 +133,14 @@ it('»uden årstal«-tallet tæller personer, ikke rå punkter eller steder, og 
     hael('fødsel', 'p2', { lat: 55 }),
   ]);
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  periodeTil('1700');
-  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (2)' })).toBeTruthy();
-  aabn(/^Lag/);
-  fireEvent.click(screen.getByRole('button', { name: /Død/ }));
-  aabn(/^1700/);
-  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Århundrede' }), { target: { value: '1700' } });
+  aabn(/^Med/);
+  expect(felt('uden årstal 2')).toBeTruthy();
+  fireEvent.click(felt('Død'));
+  expect(felt('uden årstal 1')).toBeTruthy();
   // Slået fra: tallet viser stadig, hvad der ville komme frem.
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' }));
-  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+  fireEvent.click(felt('uden årstal 1'));
+  expect(felt('uden årstal 1')).toBeTruthy();
 });
 
 it('en udateret person på to grå steder tæller 1 i »uden årstal«', () => {
@@ -148,29 +150,29 @@ it('en udateret person på to grå steder tæller 1 i »uden årstal«', () => {
     hael('fødsel', 'p2', { lat: 55 }),
   ]);
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  periodeTil('1700');
-  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Århundrede' }), { target: { value: '1700' } });
+  aabn(/^Med/);
+  expect(felt('uden årstal 1')).toBeTruthy();
 });
 
 it('chippenes tal er tal for tal (også tocifrede) og ændres ikke af, hvilke lag der er tændt', () => {
   const fodsler = Array.from({ length: 10 }, (_, i) => hael('fødsel', 'f' + i, { lat: 55 + i / 10 }));
   render(<OverviewMapView model={lagModel([...fodsler, hael('død', 'd1')])} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  aabn('Lag');
-  expect(screen.getByRole('button', { name: /Fødsel/ }).textContent).toBe('Fødsel10');
-  expect(screen.getByRole('button', { name: /Død/ }).textContent).toBe('Død1');
-  fireEvent.click(screen.getByRole('button', { name: /Fødsel/ }));
-  expect(screen.getByRole('button', { name: /Fødsel/ }).textContent).toBe('Fødsel10');
+  aabn(/^Med/);
+  expect(tal('Fødsel')).toBe('Fødsel 10');
+  expect(tal('Død')).toBe('Død 1');
+  fireEvent.click(felt('Fødsel'));
+  expect(tal('Fødsel')).toBe('Fødsel 10');
 });
 
 it('tom besked: når perioden alene gør kortet tomt, nævnes perioden, ikke lagene', () => {
   const sent = { ...hael('død', 'p1'), aar: [{ fra: 1800, til: 1800, omtrentlig: false, relationId: null }] };
   const model = lagModel([hael('fødsel', 'p1'), sent]);
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  aabn('Lag');
-  fireEvent.click(screen.getByRole('button', { name: /Vielse/ })); // et lag er slået fra
-  aabn('Periode');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Fra' }), { target: { value: '1710' } });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1720' } });
+  aabn(/^Med/);
+  fireEvent.click(felt('Vielse')); // et lag er slået fra
+  saetAar('Fra', '1710');
+  saetAar('Til', '1720');
   expect(screen.getByText('Ingen steder kortlagt i den valgte periode.')).toBeTruthy();
   expect(screen.queryByText('Ingen steder med de valgte lag.')).toBeNull();
 });
@@ -178,32 +180,26 @@ it('tom besked: når perioden alene gør kortet tomt, nævnes perioden, ikke lag
 it('vælgerne står inde i kortet og ikke over det', () => {
   render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
   const kort = within(screen.getByTestId('kortmock'));
-  expect(kort.getByRole('button', { name: 'Hele slægten' })).toBeTruthy();
+  expect(kort.getByRole('button', { name: 'Viser Hele slægten' })).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Lag' })).toBeNull();
-  aabn(/^Lag/);
+  aabn(/^Med/);
   expect(kort.getByRole('group', { name: 'Lag' })).toBeTruthy();
 });
 
 it('tomt filterresultat beholder kortet og filtrene', () => {
   const sent = { ...hael('død', 'p1'), aar: [{ fra: 1800, til: 1800, omtrentlig: false, relationId: null }] };
   render(<OverviewMapView model={lagModel([hael('fødsel', 'p1'), sent])} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  aabn('Periode');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Fra' }), { target: { value: '1710' } });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1720' } });
+  saetAar('Fra', '1710');
+  saetAar('Til', '1720');
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ tomTekst: 'Ingen steder kortlagt i den valgte periode.' });
   expect(geoMap.mock.lastCall?.[0].points.length).toBeGreaterThan(0);
-  expect(screen.getByRole('button', { name: '1710–1720' })).toBeTruthy();
-});
-
-it('GeoMap får fuldSkaerm', () => {
-  render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
-  expect(geoMap.mock.lastCall?.[0].fuldSkaerm).toBe(true);
+  expect(screen.getByText(/^1710–1720/)).toBeTruthy();
 });
 
 it('filtrene åbne/lukket følger GeoMap', () => {
   render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
   expect(geoMap.mock.lastCall?.[0].filtreAabne).toBe(false);
-  aabn('Lag');
+  aabn(/^Med/);
   expect(geoMap.mock.lastCall?.[0].filtreAabne).toBe(true);
   act(() => geoMap.mock.lastCall?.[0].onLukFiltre?.());
   expect(geoMap.mock.lastCall?.[0].filtreAabne).toBe(false);

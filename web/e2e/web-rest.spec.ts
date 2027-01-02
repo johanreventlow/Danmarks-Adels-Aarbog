@@ -78,14 +78,17 @@ test('en ny søgning begynder øverst, og Tilbage viser den foldede ud liste ige
   await expect.poll(async () => Math.abs(await top(page) - foer)).toBeLessThanOrEqual(2);
 });
 
-test('stedlisten kan nås på en telefon: der er plads at rulle på ved siden af kortet', async ({ page }) => {
+test('stedlisten kan nås på en telefon: arket i bunden er på skærmen og kan åbnes', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
   const kort = page.locator('.maplibregl-canvas').first();
   await expect(kort).toBeVisible({ timeout: 20_000 });
-  const [k, m] = [(await kort.boundingBox())!, (await flade(page).boundingBox())!];
-  expect(m.height - k.height).toBeGreaterThan(100);
-  expect(k.height).toBeGreaterThan(200);
+  expect((await kort.boundingBox())!.height).toBeGreaterThan(200);
+  const ark = page.getByRole('button', { name: /steder?/ }).last();
+  const a = (await ark.boundingBox())!;
+  expect(a.y + a.height).toBeLessThanOrEqual(667);
+  await ark.click();
+  await expect(page.getByRole('region', { name: 'Steder i udsnittet' }).getByText('Prøvelev')).toBeInViewport();
 });
 
 for (const [sti, titel] of [
@@ -132,12 +135,14 @@ test('en besiddelse, der ikke kan hentes, har stadig en hovedoverskrift', async 
   await expect(page.getByRole('heading', { level: 1, name: 'Besiddelserne kunne ikke hentes' })).toBeVisible({ timeout: 25_000 });
 });
 
-test('telefon på tværs: kortet er brugbart og kan rulles forbi', async ({ page }) => {
+test('telefon på tværs: kort, ark og zoomknapper er på skærmen uden at rulle', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
   const kort = page.locator('.maplibregl-canvas').first();
   await expect(kort).toBeVisible({ timeout: 20_000 });
-  const [k, m] = [(await kort.boundingBox())!, (await flade(page).boundingBox())!];
-  expect(k.height).toBeGreaterThan(200);
-  expect(m.height - k.height).toBeGreaterThan(40); // plads til at rulle forbi kortet, som selv tager imod berøring
+  expect((await kort.boundingBox())!.height).toBeGreaterThan(200);
+  for (const navn of ['Zoom ind', 'Zoom ud', /steder?/]) { // kortet tager selv imod berøring, så siden kan ikke rulles
+    const b = (await page.getByRole('button', { name: navn }).last().boundingBox())!;
+    expect(b.y + b.height).toBeLessThanOrEqual(375);
+  }
 });
