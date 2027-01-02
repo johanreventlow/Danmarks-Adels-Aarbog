@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§143 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§144 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,19 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 144. Portrætter fra DAA 1929 og DAA 1948 — data i prod (2027-01-02)
+
+**Grundlag:** PR #1041, `R/billeder-2018-20-load.R --manifest … --svar … --jeg-mener-det`, kørt af projektejeren fra main (`3204e18a3`) én gang pr. bog. Ingen DDL. Manifest, billeder og
+liste ligger i det private kilderepo (`work_1929_ahlefeldt/billeder/` og `work_1948_bardenfleth/billeder/`).
+
+- **Kopi før:** `daa-kopi-20270102T102311Z.tar.age` (sha256 `297beb8f…562c`), `kraev-frisk` OK. Den talte 221 medier og 660 filer.
+- **Skrevet (programmets rapport):** 31 portrætter importeret, 25 fra DAA 1929 (`original_filnavn LIKE 'daa-1929-s%'`) og 6 fra DAA 1948 (`'daa-1948-s%'`), hvert på én person, med
+  `rettigheder_status = 'ukendt'` og `maa_publiceres = true`. 0 fejl, 0 sprunget over, 0 portrætlåse.
+- **Ægtefællerne blev koblet på navn:** første prøvekørsel gav 18 sikre og 13 usikre. De 13 er indgiftede hustruer, og basen har intet dødsår på dem og hos nogle heller ikke et fødselsår, så
+  årene kunne ikke passe. Hver af dem blev fundet entydigt på navnet blandt mandens hustruer og givet som `ret <person-id>` i en svarfil (sha256 `c8ea80ae…f155` og `9609c70c…6e2b`).
+- **Ikke målt efter kørslen:** antal medier, varianter og filer i alt, og hvad en gæst ser.
+- **Skal de fjernes,** findes de alle på `original_filnavn`. Ingen samlet fortrydelse er prøvet.
 
 ## 143. Et forhold kan fjernes, og et våben kan oprettes (`redaktion-knapper`) — DDL i prod (2027-01-01)
 
