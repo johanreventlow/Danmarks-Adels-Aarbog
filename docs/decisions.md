@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: køn, som Claude har læst i bogen, må bruges (projektejeren, 2027-01-02)
+
+- **Gælder** personerne fra Ahlefeldt (1929) og Bardenfleth (1948) og kommende bøger efter samme regel (issue #1012). Det ændrer reglen for 7b om, at modellen ikke udtrækker køn (2026-12-07, punkt 7).
+- **Reglen** (`tools/koen/regel.py`): kønnet sættes, når bogens ord viser det, eller når en anden person med samme fornavn har samme køn efter bogens ord. To gæt støtter ikke hinanden.
+  Bruges fornavnet af begge køn, sættes intet.
+- **Ægtefællerne** følger novemberreglen: alle ægtefæller skal have samme, kendte køn.
+- **Aldrig:** et køn, der allerede står, ændres ikke, og en person, der kan være nulevende, sættes ikke af reglen. Uenighed og manglende støtte kommer på en liste til projektejeren.
+- *Forbehold:* både læsningen og stikprøven (110 af 110 ens) er lavet af Claude, så enkelte fejl kan slippe igennem.
+- Fremgangsmåde og forslaget til nye bøger: `docs/runbooks/2027-01-02-koen-fra-boegerne.md`. Intet er kørt i databasen endnu.
+
 ## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
 
 - **Ønsket (projektejeren 2/1):** portrætterne i DAA 1929 (25) og DAA 1948 (6) skæres ud uden billedtekst og kobles til de rigtige personer.
