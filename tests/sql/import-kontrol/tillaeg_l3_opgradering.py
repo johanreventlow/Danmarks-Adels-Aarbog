@@ -138,6 +138,15 @@ def l2_base() -> None:
     blok()
     skriv_privat(m / "forslag.json", sql_fil(S / "tillaeg_forslag.sql", import_id=imp3, maal=json.dumps(laes_json(m / "binding-L3.json")["p_maal"])) + "\n")
     py("faktatillaeg_ark.py", "--godkendt", g, "--mappe", m, "--leverance", "L3")
+    # Bindingen er allerede fornyet: er et mål ændret siden, skal arket stoppe (runbookens 2.1). Uændret gik det igennem ovenfor.
+    redaktoer = psql(re.search(r'-c "(SELECT id FROM public.profiles [^"]*)"', RUNBOOK.read_text())[1])
+    kraev(redaktoer == tp.AKTOER, f"runbookens redaktør er {redaktoer}")
+    navn = f"SET session_replication_role=replica; UPDATE public.estate SET navn=%s WHERE id={p['gods']}"
+    psql(navn % "navn||' X'")
+    r = subprocess.run([sys.executable, str(S / "faktatillaeg_ark.py"), "--godkendt", str(g), "--mappe", str(m), "--leverance", "L3"], env=E | {"PGDATABASE": BASE}, capture_output=True, text=True)
+    kraev(r.returncode != 0 and "FAKTATILLAEG_ARK_KOPI_UENIG" in r.stdout + r.stderr, f"arket stopper ikke ved et ændret mål: {r.stdout[-300:]}{r.stderr[-300:]}")
+    psql(navn % "left(navn,-2)")
+    py("faktatillaeg_ark.py", "--godkendt", g, "--mappe", m, "--leverance", "L3")
     t3 = l2.Tillaeg(imp3, (m / "ark.json").read_text())
     t3.mappe = mappe("p3")     # hver sin mappe; de to tillægs ark skal ikke skrive oven i hinanden
     for navn in ("ark.json", "maal.json"):
@@ -161,6 +170,13 @@ def l2_base() -> None:
     med = grunde(grund)
     kraev(med["INDGAAENDE_POLYMORF"] == grunde_uden.get("INDGAAENDE_POLYMORF", 0) + 2 and med["TILLAEG_FORTRYD_FOERST"] == 2, f"grundbogen med L3 ovenpå: {med}")
     ny_base(f"{PRAEFIKS}_gem", BASE)
+    synligt = l2.billede(p)
+    anon_forhold = f"SET ROLE anon; SELECT count(*) FROM public.relation WHERE subjekt_type='person' AND subjekt_id IN ({p['A']},{p['D']})"
+    foer = psql(anon_forhold)
+    sql_fil(K / "tillaeg-l2-ende-overgang.sql", import_id=grund, op="hide")
+    kraev(psql(anon_forhold) == "0", "med grundbogen skjult ser gæsten stadig L3's forhold")
+    sql_fil(K / "tillaeg-l2-ende-overgang.sql", import_id=grund, op="activate")
+    kraev(psql(anon_forhold) == foer and foer != "0" and l2.billede(p) == synligt, "grundbogen udgivet igen med L3 ovenpå: gæsten ser noget andet")
     fortryd(t)
     kraev(l3_bindinger() == 2 and psql("SELECT count(*) FROM private.interpretation_promotion p JOIN private.interpretation_promotion_rule r USING(rule_key,rule_version) "
                                        "WHERE r.rule_mode='structural_relation' AND private.assertion_binding_current(p.id)") == "2", "L3 er ikke helt, efter at L2 er fortrudt")
@@ -174,7 +190,7 @@ def l2_base() -> None:
     subprocess.run(["dropdb", f"{PRAEFIKS}_gem"], env=E, check=True, capture_output=True)
     for x in (t, t3):     # kopien er en ny base med et nyt nummer, og programmet vil kende det
         skriv_privat(x.mappe / "maal.json", sql_fil(S / "maal.sql") + "\n")
-    print("OK 5 grundbogen kan ikke fortrydes med L3 ovenpå; L2 kan, men kan først udgives igen, når også L3 er fortrudt", flush=True)
+    print("OK 5 grundbogen kan skjules og udgives igen med L3 ovenpå, men ikke fortrydes; L2 kan, men kan først udgives igen, når også L3 er fortrudt", flush=True)
 
     kode, ud = t3.koer(t3.pakke("fortryd"), "--dry-run", "--fortryd")
     kraev(kode == 0, ud)

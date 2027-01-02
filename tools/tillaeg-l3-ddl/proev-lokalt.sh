@@ -225,6 +225,7 @@ koer 1 'FEJL L3_FOER_BLOK_FINDES' --jeg-mener-det
 ens "$mappe/kat-blok" "anden udrulning"
 koer 0 'OK efter: ' --efter
 vis '^MAAL'
+koer 0 'OK backup: ' --backup   # importens friske kopi tages, når blokken er på plads
 echo "OK 4 udrulning, mens en læser holder låsen, genkørsel uden skade, efterkontrol, og rigtige ord ved en afbrudt kørsel"
 
 # ---------- 5. Tilbagerulningen nægter, når reglerne er i brug ----------
