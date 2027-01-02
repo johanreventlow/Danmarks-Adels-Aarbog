@@ -1,6 +1,6 @@
 // GeoMap — delt kort-komponent (godskort v1, kort spor 4: tegn og lag). MapLibre GL JS med DAA-kortstilen
 // (@daa/map-style) på hostede Protomaps-fliser (nøgle: VITE_PROTOMAPS_KEY) og egen EB Garamond-skrift.
-// Ét segl pr. sted (art efter lag, hult når stedet er omtrentligt), tal ved flere personer/godser og klynger med sum.
+// Ét segl pr. sted (art efter lag, hult når stedet er omtrentligt) og klynger med antal steder.
 // mode='mini': lille, statisk (ingen zoom/pan) forhåndsvisning uden tal og klynger — til gods-/person-detaljer.
 // mode='explorer': fuld interaktiv, klynget oversigt — til gods-/overbliks-lister.
 import type { Feature, FeatureCollection, Point } from 'geojson';
@@ -19,7 +19,6 @@ import { KortPynt } from './KortPynt';
 import { KortStedBoks } from './KortStedBoks';
 import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
 import { kortStedPopupTekst } from './kortPopupTekst';
-import { talStil } from './kortTalStil';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
@@ -52,7 +51,8 @@ function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): Feature
 }
 
 const textFont = [...KORT_SKRIFTER.normal];
-const klyngeTekst = (tallene: boolean): ExpressionSpecification | '' => (tallene ? ['to-string', ['get', 'sum']] : '');
+// Et tal på kortet er altid antal steder; hvor meget der er på ét sted, står i boksen (decisions.md 2027-01-02).
+const klyngeTekst = (tallene: boolean): ExpressionSpecification | '' => (tallene ? ['to-string', ['get', 'point_count']] : '');
 
 function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boolean) {
   const klynger = mode === 'explorer';
@@ -60,25 +60,15 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
     type: 'geojson', data: TOM,
     // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
     cluster: klynger, clusterRadius: KLYNGE_RADIUS_PX, clusterMaxZoom: KLYNGE_MAX_ZOOM,
-    clusterProperties: { sum: ['+', ['get', 'antal']] },
   });
   map.addSource('kort-graa', { type: 'geojson', data: TOM, cluster: false });
   // Skyggen ligger under alle segllag (først tilføjet) og er ikke klikbar.
   map.addSource(SKYGGE_ID, { type: 'geojson', data: TOM, cluster: false });
   map.addLayer(skyggeLag(T.bordeaux));
   const billede: ExpressionSpecification = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
-  const erSamlet: ExpressionSpecification = ['==', ['get', 'art'], 'samlet'];
-  const talTekst: ExpressionSpecification = [
-    'case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], '',
-  ];
-  const talOffset: ExpressionSpecification = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
-  const { farve: talFarve, halo: talHalo } = talStil({ bordeaux: T.bordeaux, inkMuted: T.inkMuted });
   map.addLayer({
     id: 'kort-graa', type: 'symbol', source: 'kort-graa',
-    layout: {
-      'icon-image': billede, 'text-field': talTekst, 'text-size': 12, 'text-font': textFont, 'text-offset': talOffset, ...OVERLAP,
-    },
-    paint: { 'text-color': talFarve, 'text-halo-color': talHalo, 'text-halo-width': 1.5 },
+    layout: { 'icon-image': billede, ...OVERLAP },
   });
   if (klynger) {
     map.addLayer({
@@ -92,14 +82,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   }
   map.addLayer({
     id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
-    layout: {
-      'icon-image': billede,
-      // Tal: i midten af det samlede segl; ved siden af et enkelt segl, når flere personer/godser deler stedet.
-      'text-field': talTekst, 'text-size': 12, 'text-font': textFont, 'text-offset': talOffset,
-      ...OVERLAP,
-    },
-    paint: { 'text-color': talFarve, 'text-halo-color': talHalo, 'text-halo-width': 1.5,
-    },
+    layout: { 'icon-image': billede, ...OVERLAP },
   });
   for (const lag of KORT_LAG) {
     map.addLayer({
@@ -128,7 +111,7 @@ export function GeoMap({
   lag?: readonly KortLag[];
   periode?: Periode | null;
   visUdenAar?: boolean;
-  /** Tallene på seglene (slås altid fra i minikortet). */
+  /** Klyngernes tal (slås altid fra i minikortet). */
   visTal?: boolean;
   mode?: 'mini' | 'explorer';
   /** Navn til boksen ved klik på et sted (null/udeladt → »Ukendt person«). */

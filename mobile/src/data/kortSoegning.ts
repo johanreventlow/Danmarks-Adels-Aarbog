@@ -1,12 +1,13 @@
 import {
   matchNavn, soeg, STANDARD_FILTRE,
-  type Geo, type GeoPoint, type GodsRaekke, type Model, type PersonRaekke, type SoegGods,
+  type Geo, type GeoPoint, type GodsRaekke, type LaeserSlaegt, type Model, type PersonRaekke, type SlaegtTraef, type SoegGods,
 } from '@daa/core';
 import { stedsnoegle, type KortSted } from './kort';
 import { passerTilKortPeriode, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import type { Aux } from './types';
 
 export type KortSoegeresultat = {
+  slaegter: SlaegtTraef[];
   personer: PersonRaekke[];
   godser: (GodsRaekke & { sted: KortSted | null })[];
   steder: KortSted[];
@@ -18,19 +19,21 @@ const MAKS_RESULTATER = 8;
 // Godslisten bygges af kalderen med besiddelserVist.
 export function kortSoeg(
   q: string, model: Model, geo: Geo, godser: readonly SoegGods[], steder: KortSted[], linje: string | null,
-  periodensFiltre: Pick<KortFiltre, 'periode' | 'visUdenAar'> = STANDARD_KORTFILTRE,
+  { periode, visUdenAar, slaegter: valgte }: Pick<KortFiltre, 'periode' | 'visUdenAar' | 'slaegter'> = STANDARD_KORTFILTRE,
+  slaegter: readonly LaeserSlaegt[] = [], // dem, kortet kan vælge imellem
 ): KortSoegeresultat {
-  if (!q.trim()) return { personer: [], godser: [], steder: [] };
+  if (!q.trim()) return { slaegter: [], personer: [], godser: [], steder: [] };
 
   // soeg() søger ikke i godser under et linjefilter; kalderen giver allerede kun linjens godser med.
-  const resultat = soeg(model, godser, { ...STANDARD_FILTRE, q, linje: null });
-  const personer = linje === null ? resultat.personer : soeg(model, [], { ...STANDARD_FILTRE, q, linje }).personer;
+  const resultat = soeg(model, godser, { ...STANDARD_FILTRE, q, slaegter: valgte }, undefined, slaegter);
+  const personer = linje === null ? resultat.personer : soeg(model, [], { ...STANDARD_FILTRE, q, slaegter: valgte, linje }, undefined, slaegter).personer;
   const stedVedNoegle = new Map(steder.filter((sted) => sted.slags === 'gods').map((sted) => [sted.noegle, sted]));
   return {
+    slaegter: linje === null ? resultat.slaegter.slice(0, MAKS_RESULTATER) : [],
     personer: personer.slice(0, MAKS_RESULTATER),
     godser: resultat.godser.slice(0, MAKS_RESULTATER).map((gods) => {
       const punkt = geo.byEstate[gods.id];
-      return { ...gods, sted: punkt && passerTilKortPeriode(punkt, periodensFiltre) ? stedVedNoegle.get(stedsnoegle(punkt)) ?? null : null };
+      return { ...gods, sted: punkt && passerTilKortPeriode(punkt, { periode, visUdenAar }) ? stedVedNoegle.get(stedsnoegle(punkt)) ?? null : null };
     }),
     steder: steder.filter((sted) => sted.slags === 'sted' && matchNavn(sted.navn, q)).slice(0, MAKS_RESULTATER),
   };

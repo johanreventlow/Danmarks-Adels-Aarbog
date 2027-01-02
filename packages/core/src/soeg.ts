@@ -174,7 +174,7 @@ const sortér = <R extends { rang: number }>(rows: R[], sort: SoegSort, navn: (r
         : compareDanish(navn(a), navn(b)));
 
 /** Personerne i de valgte slægter: dem, hver slægts forside tæller (også ægtefæller uden egen slægt). null = alle. */
-function valgtePersoner(model: Model, valgte: readonly string[], slaegter: readonly LaeserSlaegt[]): ReadonlySet<string> | null {
+export function valgtePersoner(model: Model, valgte: readonly string[], slaegter: readonly LaeserSlaegt[]): ReadonlySet<string> | null {
   const fundne = slaegter.filter((s) => valgte.includes(s.slug));
   if (valgte.length === 0 || (fundne.length > 0 && slaegter.length === 1)) return null; // én synlig slægt deles ikke op
   return new Set(fundne.flatMap((s) => (s.id == null ? [] : modelForSlaegt(model, s.id).persons.map((p) => p.id))));

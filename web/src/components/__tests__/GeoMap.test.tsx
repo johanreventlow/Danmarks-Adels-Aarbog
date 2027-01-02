@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Kort spor 4: ét segl pr. sted med tal, klynger med sum, grå steder og hover/klik via stedets nøgle.
+// Kort spor 4: ét segl pr. sted, klynger med antal steder, grå steder og hover/klik via stedets nøgle.
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 // Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
@@ -102,11 +102,10 @@ async function monter(
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('GeoMap (kort spor 4)', () => {
-  it('kilder: kort-steder klynges med sum, kort-graa klynges ikke', async () => {
+  it('kilder: kort-steder klynges, kort-graa klynges ikke', async () => {
     const { kilder } = await monter([SIKKER]);
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec).toMatchObject({
       type: 'geojson', cluster: true, clusterRadius: 30, clusterMaxZoom: 11,
-      clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     expect(kilder.find((k) => k.id === 'kort-graa')?.spec).toMatchObject({ type: 'geojson', cluster: false });
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec.attribution).toBeUndefined();
@@ -182,19 +181,15 @@ describe('GeoMap (kort spor 4)', () => {
 
   it('klyngetal vises kun, når tal er slået til', async () => {
     const til = await monter([SIKKER]);
-    expect(til.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toEqual(['to-string', ['get', 'sum']]);
+    expect(til.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toEqual(['to-string', ['get', 'point_count']]);
     cleanup();
     const fra = await monter([SIKKER], { visTal: false });
     expect(fra.lag.find((l) => l.id === 'kort-klynger')?.layout?.['text-field']).toBe('');
   });
 
-  it('grå steder tegner tal efter samme regel som almindelige steder', async () => {
-    const { lag } = await monter([SIKKER]);
-    const steder = lag.find((l) => l.id === 'kort-steder');
-    const graa = lag.find((l) => l.id === 'kort-graa');
-    expect(graa?.layout?.['text-field']).toEqual(steder?.layout?.['text-field']);
-    expect(graa?.layout?.['text-offset']).toEqual(steder?.layout?.['text-offset']);
-    expect(graa?.paint).toEqual(steder?.paint);
+  it('et enkelt sted bærer aldrig tal: et tal på kortet er antal steder', async () => {
+    const { lag } = await monter([SIKKER, SIKKER_DOED]);
+    for (const id of ['kort-steder', 'kort-graa']) expect(lag.find((l) => l.id === id)?.layout?.['text-field']).toBeUndefined();
   });
 
   it('lagvalget filtrerer stederne', async () => {
@@ -302,7 +297,7 @@ describe('GeoMap (kort spor 4)', () => {
     gengiv([SIKKER], { visTal: false });
     expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
     gengiv([SIKKER], { visTal: true });
-    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'point_count']]);
   });
 
   it('boksen, der ruller, får en numerisk pixel-maxHeight og overflowY auto', async () => {

@@ -1,5 +1,5 @@
 import { buildLineage, slaegtsnavnePrSlaegt, type RawExtId, type RawLineageContext } from '@daa/core';
-import { harPraesens, linjerMedSlaegt, slaegtslag } from '../../slaegter';
+import { harPraesens, slaegtslag } from '../../slaegter';
 import type { LoadResult } from '../../load';
 import {
   KOPI_FORMAT_VERSION,
@@ -86,7 +86,7 @@ describe('byggKopi', () => {
     const { model, slaegter } = slaegtslag({ persons: [], byId: {}, ...data.udgaveLag } as never, data.aux, 'medlem');
     expect(model.navneformer).toEqual({ 2: ['Asch'] });
     expect(slaegter.map((s) => s.slug)).toEqual(['ask', 'reventlow']);
-    expect(linjerMedSlaegt(model.lineage!.list, slaegter).map((l) => l.navn)).toEqual(['Ask · Skovlinjen', 'Reventlow · Den gamle linje']);
+    expect(model.lineage!.list.map((l) => l.navn).sort()).toEqual(['Den gamle linje', 'Skovlinjen']);
     expect(harPraesens(model, slaegter[0])).toBe(false);
   });
 

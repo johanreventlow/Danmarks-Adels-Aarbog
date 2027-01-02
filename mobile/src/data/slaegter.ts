@@ -2,8 +2,8 @@
 // Storen holder modellen, som brugeren må se den: linjer i slægter, der ikke er synlige, er væk. Det hentede gemmes ved
 // siden af (raaLag), fordi rollen kan blive kendt, efter at modellen er landet.
 import {
-  besiddelsensSlaegter, linjerPrSlaegt, medSlaegt, medSynligeSlaegter, modelForSlaegt, personSlaegter, slaegtOgLinje, standardSlaegtId, STANDARDSLAEGT, synligeSlaegter, synligeVaaben,
-  type LaeserSlaegt, type LinjeEntry, type Model,
+  besiddelsensSlaegter, medSynligeSlaegter, modelForSlaegt, personSlaegter, slaegtOgLinje, standardSlaegtId, STANDARDSLAEGT, synligeSlaegter, synligeVaaben,
+  type LaeserSlaegt, type Model,
 } from '@daa/core';
 import type { Rolle } from '../lib/auth';
 import type { Aux } from './types';
@@ -100,16 +100,10 @@ export function slaegtensIder(model: Model, slaegter: readonly Slaegt[], slug: s
   return m === model ? null : new Set(m.persons.map((p) => p.id));
 }
 
-/** Besiddelserne på en slægts sider: dem, dens egne har ejet; de uden kobling står hos standardslægten. */
+/** Besiddelserne på en slægts sider: dem, dens egne har ejet. */
 export function slaegtensBesiddelser<E extends { ejerIds?: readonly string[] | null }>(
   besiddelser: readonly E[], model: Model | null, slaegter: readonly Slaegt[], slug: string,
 ): E[] {
   if (!model || slaegter.length <= 1) return [...besiddelser];
   return besiddelser.filter((e) => besiddelsensSlaegter(e, model, slaegter).some((s) => s.slug === slug));
-}
-
-/** Linjelisten på en flade med flere slægter: samlet pr. slægt, og hver linje siger sin slægt. */
-export function linjerMedSlaegt(linjer: readonly LinjeEntry[], slaegter: readonly Slaegt[]): LinjeEntry[] {
-  if (slaegter.length <= 1) return [...linjer];
-  return linjerPrSlaegt(slaegter, linjer).flatMap((g) => g.linjer.map((l) => ({ ...l, navn: medSlaegt([g.slaegt.navn], l.navn) })));
 }

@@ -20,20 +20,20 @@ export function LinjeArk({ synlig, linjer, valgt, onVaelg, onLuk }: Props) {
   const { bottom } = useSafeAreaInsets();
   return (
     <Modal visible={synlig} transparent animationType="slide" onRequestClose={onLuk}>
-      <View accessibilityViewIsModal style={styles.baggrund}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Luk linjevælger" style={styles.skrim} onPress={onLuk} />
-        <View style={[styles.ark, { paddingBottom: Math.max(bottom, Space[4]) }]}>
-          <View style={styles.haandtag} />
-          <View style={styles.hoved}>
+      <View accessibilityViewIsModal style={arkStyles.baggrund}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Luk linjevælger" style={arkStyles.skrim} onPress={onLuk} />
+        <View style={[arkStyles.ark, { paddingBottom: Math.max(bottom, Space[4]) }]}>
+          <View style={arkStyles.haandtag} />
+          <View style={arkStyles.hoved}>
             <Serif accessibilityRole="header">Vælg linje</Serif>
-            <Pressable accessibilityRole="button" accessibilityLabel="Luk" onPress={onLuk} style={styles.luk}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Luk" onPress={onLuk} style={arkStyles.luk}>
               <BtnLabel color={Colors.bordeaux}>Luk</BtnLabel>
             </Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.liste}>
-            <LinjeRaekke navn="Alle linjer" valgt={valgt === null} onTryk={() => onVaelg(null)} />
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={arkStyles.liste}>
+            <ValgRaekke navn="Alle linjer" valgt={valgt === null} onTryk={() => onVaelg(null)} />
             {linjer.map((linje) => (
-              <LinjeRaekke key={linje.linje} navn={linjeNavn(linje)} valgt={valgt === linje.linje}
+              <ValgRaekke key={linje.linje} navn={linjeNavn(linje)} valgt={valgt === linje.linje}
                 onTryk={() => onVaelg(linje.linje)} />
             ))}
           </ScrollView>
@@ -43,16 +43,17 @@ export function LinjeArk({ synlig, linjer, valgt, onVaelg, onLuk }: Props) {
   );
 }
 
-function LinjeRaekke({ navn, valgt, onTryk }: { navn: string; valgt: boolean; onTryk(): void }) {
+export function ValgRaekke({ navn, valgt, deaktiveret = false, onTryk }: { navn: string; valgt: boolean; deaktiveret?: boolean; onTryk(): void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={navn} accessibilityState={{ selected: valgt }}
-      style={[styles.raekke, valgt && styles.valgt]} onPress={onTryk}>
-      <Serif size={NavigationSize.cardTitle} color={valgt ? Colors.bordeaux : Colors.ink}>{navn}</Serif>
+    <Pressable accessibilityRole="button" accessibilityLabel={navn} accessibilityState={{ selected: valgt, disabled: deaktiveret }}
+      disabled={deaktiveret} style={[arkStyles.raekke, valgt && arkStyles.valgt]} onPress={onTryk}>
+      <Serif size={NavigationSize.cardTitle} color={valgt ? Colors.bordeaux : deaktiveret ? Colors.inkMuted : Colors.ink}>{navn}</Serif>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+// Deles med KortSlaegtArk, ligesom ValgRaekke.
+export const arkStyles = StyleSheet.create({
   baggrund: { flex: 1, backgroundColor: Colors.scrim, justifyContent: 'flex-end' },
   skrim: { flex: 1 },
   ark: {

@@ -89,7 +89,7 @@ export function seglRegistreringJs(): string {
 }
 
 /** opts.tilpasMaxZoom: loft for den automatiske tilpasning til punkterne (ikke for brugerens zoom); udeladt = minikortets
- *  loft i mini, 15 i explorer. opts.visTal: tal på seglene og klyngesummen; minikortet viser aldrig tal. */
+ *  loft i mini, 15 i explorer. opts.visTal: antal steder på klyngerne; minikortet viser aldrig tal. */
 export function geoMapHtml(
   points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string,
   opts?: { tilpasMaxZoom?: number; visTal?: boolean },
@@ -159,27 +159,18 @@ ${MAPLIBRE_TAGS}
     map.addSource('kort-steder', {
       type: 'geojson', data: { type: 'FeatureCollection', features: FEATURES },
       cluster: ${interactive}, clusterRadius: ${KLYNGE_RADIUS_PX}, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
-      clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     map.addSource('${SKYGGE_ID}', { type: 'geojson', data: { type: 'FeatureCollection', features: SKYGGER }, cluster: false });
     // Skyggelaget først, så det ligger under seglene.
     map.addLayer(${indlejr(skyggeLag(Colors.bordeaux))});
     const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
     const erSamlet = ['==', ['get', 'art'], 'samlet'];
-    // Tal kun når visTal (aldrig i minikortet; fra i Livsrejse-fuldskærmen): midt i det samlede segl, ellers ved siden af.
-    const talTekst = ['case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], ''];
-    const talOffset = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
-    const variant = ['get', 'variant'];
-    const fyldtSamlet = ['all', erSamlet, ['any', ['==', variant, 'fuld'], ['==', variant, 'graa']]];
     const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true };
     ${interactive ? `map.addLayer({ id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
-      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': ${visTal ? "['to-string', ['get', 'sum']]" : "''"}, 'text-size': 12, 'text-font': ${indlejr(skrift)}, ...OVERLAP },
+      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': ${visTal ? "['to-string', ['get', 'point_count']]" : "''"}, 'text-size': 12, 'text-font': ${indlejr(skrift)}, ...OVERLAP },
       paint: { 'text-color': '#fff' } });` : ''}
     map.addLayer({ id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
-      layout: { 'icon-image': seglBillede, 'text-field': talTekst, 'text-offset': talOffset, 'text-size': 12,
-        'text-font': ${indlejr(skrift)}, ...OVERLAP },
-      paint: { 'text-color': ['case', fyldtSamlet, '#fff', '${Colors.bordeaux}'],
-        'text-halo-color': ['case', fyldtSamlet, 'rgba(0,0,0,0)', 'rgba(248,243,230,0.9)'], 'text-halo-width': 1.5 } });
+      layout: { 'icon-image': seglBillede, ...OVERLAP } });
     for (const lag of KORT_LAG) {
       map.addLayer({ id: 'kort-minitegn-' + lag, type: 'symbol', source: 'kort-steder',
         filter: ['all', erSamlet, ['get', 'l_' + lag]],

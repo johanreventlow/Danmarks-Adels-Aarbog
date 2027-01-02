@@ -153,10 +153,9 @@ describe('geoMapHtml', () => {
       expect(lag.map((l) => l.id)).not.toContain('kort-klynger');
     });
 
-    it('explorer: klynger med sum og tal', () => {
+    it('explorer: klynger med tal', () => {
       const { kildeSpecs, lag } = koer('explorer', 'k', [punkt('A')]);
       expect(kildeSpecs[0].cluster).toBe(true);
-      expect(kildeSpecs[0].clusterProperties).toEqual({ sum: ['+', ['get', 'antal']] });
       expect(lag.map((l) => l.id)).toContain('kort-klynger');
       expect(kildeSpecs[0].data?.features.every((f) => f.properties.visTal === true)).toBe(true);
     });
@@ -242,7 +241,7 @@ describe('geoMapHtml', () => {
       expect(kilder).toEqual(['kort-steder', 'kort-skygger']);
       const minitegn = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods'].map((l) => 'kort-minitegn-' + l);
       expect(lag.map((l) => l.id)).toEqual(['kort-skygger', ...(mode === 'explorer' ? ['kort-klynger'] : []), 'kort-steder', ...minitegn]);
-      expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['text-font']).toEqual(['eb_garamond_regular']);
+      expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['text-field']).toBeUndefined(); // tal står kun på klynger
       expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
       expect(fitBoundsKald).toBe(1);
     });
@@ -251,11 +250,11 @@ describe('geoMapHtml', () => {
     const tekstPaa = (lag: Lag[], id: string) => lag.find((l) => l.id === id)?.layout?.['text-field'];
     const visTalPaaSteder = (kildeSpecs: KildeSpec[]) => kildeSpecs[0].data?.features.map((f) => f.properties.visTal);
 
-    it('explorer uden opts: loft 15, tal på steder og klyngesum', () => {
+    it('explorer uden opts: loft 15, antal steder på klynger', () => {
       const { fitBoundsMaxZoom, kildeSpecs, lag } = koer('explorer', 'k');
       expect(fitBoundsMaxZoom).toBe(15);
       expect(visTalPaaSteder(kildeSpecs)).toEqual([true]);
-      expect(tekstPaa(lag, 'kort-klynger')).toEqual(['to-string', ['get', 'sum']]);
+      expect(tekstPaa(lag, 'kort-klynger')).toEqual(['to-string', ['get', 'point_count']]);
     });
 
     it('explorer med tilpasMaxZoom 8: fitBounds får 8', () => {

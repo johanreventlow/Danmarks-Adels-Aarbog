@@ -108,11 +108,11 @@ it('våbenkort: kun synlige slægters; standardslægtens bliver, når listen ikk
 
 describe('besiddelser', () => {
   const af = (ejerIds?: string[], m: Model = model) => besiddelsensSlaegter({ ejerIds } as unknown as EstateItem, m, ALLE).map((s) => s.slug);
-  it('følger ejernes egen slægt (også en, der er lagt sammen); uden ejere står de hos standardslægten', () => {
+  it('følger ejernes egen slægt (også en, der er lagt sammen); uden ejere står de ikke under nogen slægt', () => {
     expect(af(['gammel'], { ...model, canonicalIdById: { gammel: 'a' } })).toEqual(['ask']);
     expect(af(['ra'])).toEqual(['ask', 'reventlow']);
     expect(af(['r', 'a'])).toEqual(['ask', 'reventlow']);
-    for (const ingen of [['fri'], [], undefined]) expect(af(ingen)).toEqual(['reventlow']);
+    for (const ingen of [['fri'], [], undefined]) expect(af(ingen)).toEqual([]);
   });
   it('en ejer uden slægt følger familien', () => {
     expect(af(['ga'])).toEqual(['ask']);
