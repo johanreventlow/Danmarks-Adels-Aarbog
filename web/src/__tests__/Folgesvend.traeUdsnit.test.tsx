@@ -24,6 +24,7 @@ vi.mock('../supabase', () => ({ supabase: {
   },
 } }));
 vi.mock('../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
+vi.mock('../data/useKreds', async (original) => ({ ...await original<typeof import('../data/useKreds')>(), LANGSOMT_MS: 400 }));
 vi.mock('../data/model', async (original) => ({ ...await original<typeof import('../data/model')>(), loadModel: mocks.loadModel }));
 vi.mock('../data/slaegtRaekker', () => ({ hentSlaegtRaekker: mocks.slaegter, glemSlaegtRaekker: () => {} }));
 vi.mock('../data/public', async (original) => ({ ...await original<typeof import('../data/public')>(), fetchPersonDetail: mocks.detalje, fetchEstates: () => new Promise(() => {}), fetchAbout: () => new Promise(() => {}) }));
@@ -133,14 +134,17 @@ describe('træet vises af slægtens udsnit, og resten hentes bagefter', () => {
     await klik('Slægt');
     await tryk('0+0'); // konen er af slægten gennem ægteskabet
     await klik('Sæt i midten');
+    fireEvent.click(within(traeet()).getAllByRole('button', { name: /børn|barn|søskende/i })[0]); await ro();
     await klik('Zoom ind');
+    const pladser = () => Object.fromEntries([...traeet().querySelectorAll<HTMLElement>('[data-noegle]')].map((k) => [k.dataset.noegle!, `${k.style.left} ${k.style.top}`]));
+    const stod = pladser();
     const foer = { kort: kortene(), hvem: valgt(), sti: adresse(), flade: traeet().querySelector<HTMLElement>('.st-lag')!.style.transform }, detaljer = mocks.detalje.mock.calls.length;
     await landResten();
     expect(kortene()).toEqual(expect.arrayContaining(foer.kort));
+    expect(pladser()).toMatchObject(stod);
     expect({ hvem: valgt(), sti: adresse(), flade: traeet().querySelector<HTMLElement>('.st-lag')!.style.transform }).toEqual({ hvem: foer.hvem, sti: foer.sti, flade: foer.flade });
     expect(mocks.detalje.mock.calls.length).toBe(detaljer);
-    await klik('‹ Tilbage');
-    await klik('‹ Tilbage');
+    for (let n = 0; n < 3; n++) await klik('‹ Tilbage');
     expect([valgt(), screen.queryByRole('button', { name: '‹ Tilbage' })]).toEqual([navn(1), null]);
   });
   test('redaktøren: panelet hentes ikke igen, selv om der er gået længe', async () => {
@@ -253,9 +257,11 @@ describe('det, der venter på resten', () => {
     mocks.currentSession.mockResolvedValue(MEDLEM);
     await act(async () => { mocks.auth!('SIGNED_IN', 'u1'); });
     await ro(); await ro();
-    await gammel.loes(helModel(fil));
+    const falsk = structuredClone(GAEST), gift = (falsk.fuld.personer as unknown as { id: number; visning_navn: string; visning_fuldt_navn: string }[]).find((p) => p.id === 920001)!;
+    gift.visning_navn = gift.visning_fuldt_navn = 'Den forrige læsers';
+    await gammel.loes(helModel(falsk));
     await waitFor(() => expect(harTrae()).toBe(true));
-    expect([valgt(), udsnitKald()]).toEqual([navn(2), 2]);
+    expect([valgt(), udsnitKald(), document.body.textContent!.includes('Den forrige læsers')]).toEqual([navn(2), 2, false]);
     await landResten();
     expect(valgt()).toBe(navn(2));
   });
@@ -309,5 +315,79 @@ describe('det, der venter på resten', () => {
     await klik('Prøv igen');
     await landResten();
     expect(valgt()).toBe(navn(3));
+  });
+  test('»Skift« til en, udsnittet ikke kender helt: midten skifter, når resten er der', async () => {
+    window.localStorage.setItem('daa_me_id', N(24)); // nær familie fra en anden slægt
+    await aabn();
+    await klik('Til dig');
+    expect([valgt(), screen.queryByText(HENTER) !== null]).toEqual([navn(2), true]);
+    await landResten();
+    await waitFor(() => expect(kort('0').textContent).toContain(navn(24)));
+  });
+  test('browserens Tilbage glemmer det', async () => {
+    await aabn(1);
+    act(() => navigate(`${A}?fokus=${N(2)}`)); await ro();
+    await tryk(`0^${N(3)}`);
+    await act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 60)); });
+    expect([valgt(), screen.queryByText(HENTER)]).toEqual([navn(1), null]);
+    await landResten();
+    expect([valgt(), adresse()]).toEqual([navn(1), `${A}?fokus=${N(1)}`]);
+  });
+  test('træets »‹ Tilbage« glemmer det', async () => {
+    await aabn(1);
+    await tryk('0+0');
+    await klik('Sæt i midten');
+    await tryk(`0^${N(3)}`);
+    await klik('‹ Tilbage');
+    const hvem = valgt();
+    await landResten();
+    expect(valgt()).toBe(hvem);
+  });
+  test('»Fortryd valget« glemmer også svaret på »I familie?«', async () => {
+    await aabn();
+    await klik('I familie?');
+    await tryk('0+0');
+    await klik('Fortryd valget');
+    expect(screen.queryByText(HENTER)).toBeNull();
+    await landResten();
+    expect([valgt(), screen.queryByRole('link', { name: 'Se hele svaret' })]).toEqual([navn(2), null]);
+  });
+  test('Aarbogen henter resten, også når biografien hænger', async () => {
+    mocks.detalje.mockImplementation(() => new Promise(() => {}));
+    await aabn();
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+    await klik('Aarbogen');
+    expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+  });
+  test.each([['Aarbogen', () => klik('Aarbogen')], ['et valg', () => tryk(`0^${N(3)}`)]] as const)('hænger hentningen, mens %s venter, kan der prøves igen', async (_, goer) => {
+    await aabn();
+    await goer();
+    expect(screen.queryByRole('button', { name: 'Prøv igen' })).toBeNull();
+    await ro(500);
+    const haengt = resten; resten = udskudt();
+    await klik('Prøv igen');
+    expect(mocks.loadModel).toHaveBeenCalledTimes(2);
+    await landResten();
+    expect(screen.queryByText(/^Henter/)).toBeNull();
+    await haengt.loes(helModel(fil));
+  });
+  test('slægten er ikke læserens: samme besked som på slægtens side', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    await start(A);
+    await waitFor(() => expect(screen.getByText('Slægten findes ikke her')).toBeTruthy());
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+  });
+  test('fejler hentningen af adressens person, bliver det viste træ stående', async () => {
+    await aabn(1);
+    await resten.afvis();
+    resten = udskudt();
+    act(() => navigate(`${A}?fokus=${N(8)}`)); await ro();
+    await klik('Prøv igen');
+    await resten.afvis();
+    expect([harTrae(), screen.getByText('Resten af stamtræet kunne ikke hentes') !== null]).toEqual([true, true]);
+    resten = udskudt();
+    await klik('Prøv igen');
+    await landResten();
+    expect(valgt()).toBe(navn(8));
   });
 });

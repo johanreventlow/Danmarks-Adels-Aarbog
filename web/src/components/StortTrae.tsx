@@ -182,18 +182,22 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
     const skridt: Skridt = { s: { ...s, soeger: null }, udsnit: udsnit.current, valgt: ogsaaValgt, vis: ogsaaVis };
     setHistorik((h) => [...h.slice(-59), skridt]);
   };
+  // Gør læseren noget andet i træet, glemmes det, der venter på hele registret: det hørte til det træ, der stod der.
+  const glemVentende = () => { if (resten.venter) resten.vent(null); };
   const saet = (ny: Partial<Tilstand>, k: Kamera, nyVis: TraeVisning = vis) => {
+    glemVentende();
     kamera.current = k;
     setS((g) => ({ ...g, ...ny, bredde: flade.current?.clientWidth || 1000 }));
     if (nyVis !== vis) { egenVis.current = nyVis; onVis(nyVis); }
   };
   // Må det ske nu? Ellers venter det på hele registret, og intet i træet er ændret endnu. Et nyt valg afløser det, der ventede.
-  const klar = (v: Ventende, ja: boolean) => { if (!ja) resten.vent(v); else if (resten.venter) resten.vent(null); return ja; };
+  const klar = (v: Ventende, ja: boolean) => { if (ja) glemVentende(); else resten.vent(v); return ja; };
   const vaelg = (id: string) => { if (id === valgt || !klar({ slags: 'vaelg', id }, resten.kender(id))) return; egetValg.current = id; onFocus(id); onNoter?.(id); };
   const RENT = { gren: null, spor: null, ingen: null, soeger: null, aabne: {}, alle: {} };
   const gaaTil = (i: number) => {
     const h = historik[i];
     if (!h) return;
+    glemVentende();
     setHistorik(historik.slice(0, i));
     kamera.current = { slags: 'udsnit', udsnit: h.udsnit };
     setS(h.s);
@@ -287,7 +291,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
   // Hele registret er landet: gør det, læseren bad om.
   useEffect(() => {
     const v = resten.venter;
-    if (!resten.helt || !v || v.slags === 'midte') return;
+    if (!resten.helt || !v || v.slags === 'midte' || v.slags === 'aarbog') return;
     resten.vent(null);
     if (v.slags === 'vaelg') vaelg(v.id);
     else if (v.slags === 'veje') visVeje(v.id);

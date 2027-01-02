@@ -398,11 +398,14 @@ export default function Folgesvend() {
   // Viser siden den fulde model (eller venter på den)? Kun da vises modellens egne fejl og beskeder.
   // `adressenVenter`: stamtræets adresse peger på en, udsnittet ikke kender helt; så er det hele registret, der skal vises.
   const [adressenVenter, setAdressenVenter] = useState(false);
-  const modelSynlig = !ukendt && !sessionFejl && tilstand === 'fuld' && (udsnitTilstand === 'fuld' || (paaTraeet && adressenVenter));
   // Den, læseren har valgt i træet, må være alle, når hele registret er hentet; af et udsnit kun slægtens egne og deres ægtefæller. Kun de er hentet
   // med hele deres familie.
   const kendteHelt = useMemo(() => (udsnit ? new Set(slaegtModel!.persons.map((p) => p.id)) : null), [udsnit, slaegtModel]);
   const [ventende, setVentende] = useState<Ventende | null>(null);
+  // Står der allerede et træ, bliver det stående, mens adressens person hentes, også hvis det fejler.
+  const traeStaar = !!focusId && !!kendteHelt?.has(focusId);
+  const modelSynlig = !ukendt && !sessionFejl && tilstand === 'fuld' && (udsnitTilstand === 'fuld' || (paaTraeet && adressenVenter && !traeStaar));
+  const venterPaaResten = paaTraeet && !!udsnit && (!!ventende || adressenVenter);
 
   // review 27 R2: udtrukket til en genkaldelig funktion, så fejlskærmens "Prøv igen"-knap
   // kan forsøge indlæsningen igen uden hard-reload (Supabase free-tier pauser efter 7 dages
@@ -798,8 +801,8 @@ export default function Folgesvend() {
   // → /person/<id>). href og klik bruger samme funktion, så cmd-klik åbner samme adresse som et klik.
   const her = parsed.slaegt && personerHer ? { slug: parsed.slaegt, personer: personerHer } : null;
   const traePath = (id: string) => stamtraePath(traeSlug(grundlag, id, slaegter, her), id);
-  // Det, der venter, glemmes på en ny side; et nyt valg i træet glemmer det selv.
-  useEffect(() => { setVentende(null); }, [parsed.mode, parsed.slaegt]);
+  // Det, der venter, glemmes ved enhver ny adresse, også browserens Tilbage; gør læseren noget andet i træet, glemmer træet det selv.
+  useEffect(() => { setVentende((v) => (v?.slags === 'aarbog' ? v : null)); }, [parsed]); // kolonnerne venter stadig; de glemmes, når de lukkes
   // En, udsnittet ikke kender helt, tegnes ikke: træet om hende ville mangle folk. Står der allerede et træ, er fokus stadig dets.
   const traeFokus = kendteHelt && focusId && !kendteHelt.has(focusId) ? null : focusId;
   const resten: Resten = kendteHelt ? {
@@ -1069,7 +1072,7 @@ export default function Folgesvend() {
   // så en glemt model kun hentes én gang.
   // På stamtræet hentes den for alle, når træet og panelets biografi er vist, eller læseren beder om noget, der kræver den. Fejlede det, prøves først
   // igen, når læseren beder om det.
-  const traeIBaggrund = paaTraeet && !!udsnit && !baggrundFejlede && (!!ventende || (!!focusId && (!!detail || !!detailError)));
+  const traeIBaggrund = paaTraeet && !!udsnit && !baggrundFejlede && (venterPaaResten || (!!focusId && (!!detail || !!detailError)));
   const modelIBaggrund = (!!kreds && sidenVist && !!meId) || (!paaTraeet && erRedaktoer && !!udsnit && !manglerEstateSlaegter) || traeIBaggrund;
   useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
@@ -1199,7 +1202,7 @@ export default function Folgesvend() {
         ) : null}
       />
 
-      {langsomt && !model && modelSynlig && <LangsomBesked onProevIgen={proevModelIgen} />}
+      {langsomt && !model && (modelSynlig || venterPaaResten) && <LangsomBesked onProevIgen={proevModelIgen} />}
       {udsnitAf.langsomt && <LangsomBesked onProevIgen={proevUdsnitIgen} />}
       {udsnit && (udsnit.ufuldstaendig || slaegterneFejlede) && <UfuldstaendigBesked henter={udsnitAf.henterIgen}
         onProevIgen={() => { setEstateSlaegterFejl(null); if (udsnit.ufuldstaendig) udsnitAf.hentIgen(); }} />}
@@ -1241,7 +1244,7 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView meId={meCanon} slaegtNavn={sideSlaegt?.navn ?? null} model={grundlag} resten={resten} focusId={traeFokus} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+            : mode === 'tree' && udsnitTilstand !== 'findesIkke' ? <TreeView meId={meCanon} slaegtNavn={sideSlaegt?.navn ?? null} model={grundlag} resten={resten} focusId={traeFokus} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
               startFra={slaegtModel ? <StartFra model={slaegtModel} focusId={traeFokus} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}

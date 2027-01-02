@@ -108,6 +108,16 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
     sync();
   }, [variant, anchorId, up.length, down.length]);
 
+  // Kolonnerne er valgt og venter: hent resten nu, og sig til, hvis det trækker ud.
+  const aarbogVenter = variant === 'B' && !resten.helt;
+  const ventRef = useRef(resten.vent);
+  ventRef.current = resten.vent;
+  useEffect(() => {
+    if (!aarbogVenter) return;
+    ventRef.current({ slags: 'aarbog' });
+    return () => ventRef.current(null);
+  }, [aarbogVenter]);
+
   if (!model || !focusId) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   const f = model.byId[focusId];
   if (!f) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>{resten.helt ? 'Ukendt person.' : 'Henter…'}</div>;
