@@ -91,6 +91,7 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 
       if (sti === 'media' && q.get('id')?.includes('90')) return json([{ id: 90, slags: 'våben', titel: 'Opdigtet skjold', storage_path: 'e2e/90.png', maa_publiceres: true, upload_status: 'klar' }]);
     }
     if (sti === 'rpc/narrative_record_contract_version') return json(2);
+    if (sti === 'rpc/public_personvaaben') return json({ baerere: [], arvinger: [] });
     if (sti.startsWith('rpc/public_person_source_coordinates')) return json(koordinater);
     if (sti === 'rpc/public_person_kreds') {
       return json(kredsSvar(raekker({
@@ -334,4 +335,24 @@ test('skrivemåder: redaktøren opretter én, slægtens side viser den, og søgn
   await afsnit.getByRole('button', { name: 'Fjern skrivemåden Eksempel' }).click();
   await page.getByRole('button', { name: 'Fjern skrivemåden', exact: true }).click();
   await expect(afsnit.getByRole('button', { name: /Fjern skrivemåden/ })).toHaveCount(0);
+});
+
+test('våben på en person: både bæreren og en arving viser det på personsiden', async ({ page }) => {
+  await mock(page, 'historical', 'ok', 'med feltet');
+  // Reventlow har intet våben i prøven, så billedet kan kun komme fra personen selv.
+  let svar: { baerere: object[]; arvinger: number[][] } = { baerere: [], arvinger: [] };
+  await page.route('**/rest/v1/rpc/public_personvaaben', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(svar) }));
+  const vaaben = page.locator('aside img[src*="e2e/90.png"]');
+  await page.goto('/person/1');
+  await expect(page.getByText(/Den gamle linje/).first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForLoadState('networkidle');
+  await expect(vaaben).toHaveCount(0);
+  for (const nyt of [
+    { baerere: [{ relation_id: 1, person_id: 1, vaaben_id: 9, nedarves: false, navn: 'Otto Eksempel', slaegter: [1] }], arvinger: [] },
+    { baerere: [], arvinger: [[1, 9]] },
+  ]) {
+    svar = nyt;
+    await page.reload();
+    await expect(vaaben).toBeVisible();
+  }
 });

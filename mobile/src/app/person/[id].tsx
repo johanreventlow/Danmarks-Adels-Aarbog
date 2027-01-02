@@ -26,6 +26,7 @@ import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography
 import {
   boerneGruppeTitel, byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, ingenPostI, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
   ikkeUdgivne, personSlaegter,
+  vaabenPersonIder,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -562,13 +563,14 @@ function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunI
   );
 }
 
-// Linjemærkets lille våben (linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
+// Linjemærkets lille våben (personens eget eller arvede, linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
 // Dekorativt: linjenavnet står ved siden af. Egen komponent, fordi skærmen beregner linjerne efter sin tidlige return.
 function LinjeMaerke({ personId, linjeId, slaegtSlug }: { personId: string; linjeId: string | null; slaegtSlug?: string }) {
   const aux = useStore((s) => s.aux);
   // Den angivne slægt; ellers linjens egen; kendes den ikke, personens, når der er præcis én.
   const slug = useStore((s) => slaegtSlug ?? (s.model && s.slaegter.length > 1 ? linjensSlug(s.model, linjeId, s.slaegter) ?? vaabenSlug(s.model, personId, s.slaegter) : STANDARD_SLAEGT));
-  const [maerke] = useLinjeMaerker(slug ? aux : null, slug ?? STANDARD_SLAEGT, [linjeId]);
+  const model = useStore((s) => s.model);
+  const [maerke] = useLinjeMaerker(slug ? aux : null, slug ?? STANDARD_SLAEGT, [linjeId], model ? vaabenPersonIder(model, personId) : undefined);
   return maerke ? (
     <SignedImage uri={maerke.thumbUri || maerke.uri} style={styles.linjeMaerke} contentFit="contain" accessible={false} />
   ) : null;

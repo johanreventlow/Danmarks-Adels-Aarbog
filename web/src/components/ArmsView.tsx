@@ -1,6 +1,6 @@
 // ---- Slægtens våben ----
 import { useState } from 'react';
-import type { VaabenOversigt, VaabenVisning } from '@daa/core';
+import { baererTekst, type VaabenOversigt, type VaabenVisning } from '@daa/core';
 import { T } from '../theme';
 import { withUrl, type MediaItem } from '../data/media';
 import { STANDARD_SLAEGT, type Slaegt } from '../data/nav';
@@ -37,11 +37,12 @@ export function ArmsView({ oversigt, galleri = null, slaegtNavn, fejl = false, o
   const main = oversigt?.slaegt?.vaaben;
   const mainCrest = oversigt?.slaegt?.farve;
   const linjer: VaabenKort[] = (oversigt?.linjer ?? []).map(({ linje, vaaben }) => ({ id: linje.id, titel: linje.navn, visning: vaaben }));
+  const personer: VaabenKort[] = (oversigt?.personer ?? []).map(({ personId, baerer, vaaben }) => ({ id: personId, titel: baererTekst(baerer), visning: vaaben }));
   const oevrige: VaabenKort[] = (oversigt?.oevrige ?? []).map((visning) => {
     const { id, note, blasonering } = visning.vaaben;
     return { id, titel: note || blasonering.slice(0, 40) || 'variant', visning };
   });
-  const valgte = withUrl([mainCrest, ...linjer.map((k) => k.visning.farve), ...oevrige.map((k) => k.visning.farve)]);
+  const valgte = withUrl([mainCrest, ...linjer.map((k) => k.visning.farve), ...personer.map((k) => k.visning.farve), ...oevrige.map((k) => k.visning.farve)]);
   const vist = new Set(valgte.map((m) => m.id));
   const galleriMedUrl = withUrl(galleri ?? []).filter((m) => !vist.has(m.id) && m.maerke !== true && !oversigt?.maerkeIder.has(m.id));
   // Et delt våben har flere kort, men kun én plads i lightboxen.
@@ -65,6 +66,7 @@ export function ArmsView({ oversigt, galleri = null, slaegtNavn, fejl = false, o
             </div>
           </div>
           <VaabenGruppe titel="Linjernes våben" kort={linjer} onAabn={setAabentMedieId} />
+          <VaabenGruppe titel="Personer og grene" kort={personer} onAabn={setAabentMedieId} />
           <VaabenGruppe titel="Øvrige gengivelser" kort={oevrige} onAabn={setAabentMedieId} />
           {galleriMedUrl.length > 0 && (
             <>

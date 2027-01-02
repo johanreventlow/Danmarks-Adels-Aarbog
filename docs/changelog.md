@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Et våben kan sættes på en person og dennes efterslægt
+
+Under »Våben« i Redaktionen står nu »Våben for en person«. Man vælger personen, og om våbnet også gælder efterkommerne i mandslinjen eller kun personen. Forsidens personkort, personsiden
+og slægtens våbenside viser det på web og i appen; appen får det ved næste telefonbyg. Det kan fjernes og fortrydes. Kræver blokken `personvaaben` i databasen
+(`docs/runbooks/2027-01-02-personvaaben-ddl.md`).
+
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 
 De små våben ved navnene på forsidens personkort vises nu i samme sort-brune tone som portrætterne. Sort er mørkest, derefter rød, blå, guld og hvid, så figurerne kan skelnes. Det lille

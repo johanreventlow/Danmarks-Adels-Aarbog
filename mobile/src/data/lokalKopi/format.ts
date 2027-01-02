@@ -124,7 +124,7 @@ export function byggKopi(
     godsListe: (res.aux.godsListe ?? []).map((g) => ({ ...g, ownerCount: ownerCountById.get(g.id) ?? g.ownerCount })),
     vaabenListe: res.aux.vaabenListe,
     vaaben: res.aux.vaaben,
-    vaabenKoblinger: res.aux.vaabenKoblinger,
+    vaabenKoblinger: (res.aux.vaabenKoblinger ?? []).filter((k) => k.ejerType !== 'person' || iKopi(k.ejerId)),
     vaabenLinjer: res.aux.vaabenLinjer,
     slaegtIdBySlug: res.aux.slaegtIdBySlug,
     slaegter: res.aux.slaegter,

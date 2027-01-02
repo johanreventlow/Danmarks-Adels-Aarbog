@@ -126,3 +126,32 @@ test('opret_vaaben: et våben oprettes fra søgefeltet, og dets side åbnes', as
   expect(mock.skrivninger[0].body).toEqual({ p_blasonering: 'En opdigtet stjerne' });
   expect(mock.ukendte).toEqual([]);
 });
+
+test('våben på en person: sættes for efterkommerne, står på listen, og kan fortrydes', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  mock.tabeller.coat_of_arms = [{ id: 900081, blasonering: 'En opdigtet stjerne' }];
+  const baerere: object[] = [];
+  await page.route('**/rest/v1/rpc/public_personvaaben', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ baerere, arvinger: [] }) }));
+  tilladMedFortryd(mock, 'red_relation', 'red_relation', [], () => {
+    baerere.push({ relation_id: 900082, person_id: -1, vaaben_id: 900081, nedarves: true, navn: 'Eksempel Prøvesen', slaegter: [] });
+  });
+  const tilbage = mock.tillad.red_fortryd_change_set;
+  mock.tillad.red_fortryd_change_set = (...a) => { baerere.length = 0; return tilbage(...a); };
+  await logIndSomRedaktoer(page, '/redaktion/arms/900081');
+
+  const felt = page.getByRole('textbox', { name: 'Find person' });
+  await felt.fill('eksempel');
+  await page.getByRole('button', { name: /^Eksempel .* · #/ }).first().click();
+  const gem = page.getByRole('button', { name: 'Sæt våben' });
+  await expect(gem).toBeDisabled();
+  await page.getByLabel('Våbnet gælder').selectOption('vaaben');
+  await gem.click();
+  const linje = page.getByText('Eksempel Prøvesen og efterkommerne i mandslinjen');
+  await expect(linje).toBeVisible();
+  expect(mock.skrivninger[0].body).toMatchObject({ p_subjekt_type: 'person', p_objekt_type: 'coat_of_arms', p_objekt_id: '900081', p_rolle: 'vaaben' });
+
+  await kvittering(page).getByRole('button', { name: 'Fortryd' }).click(); // rører én post: ingen ekstra bekræftelse
+  await expect(linje).toHaveCount(0);
+  expect(mock.ukendte).toEqual([]);
+});

@@ -61,6 +61,7 @@ function base(t: Record<string, Raekke[]>): Base {
     public_slaegt_personer: () => ({ data: slaegt.public_slaegt_personer, error: null }),
     public_slaegt_familier: () => ({ data: slaegt.public_slaegt_familier, error: null }),
     public_person_source_coordinates_samlet: () => ({ data: fuld.koordinater, error: null }),
+    public_personvaaben: () => ({ data: { baerere: [], arvinger: [] }, error: null }),
     public_haendelse_feed: () => ({ data: { rows: [], narrativer: [], sources: [], naeste: null }, error: null }),
     narrative_record_contract_version: () => ({ data: 2, error: null }),
     public_person_bio_source_versions_v2: (a) => { mockBase.bioIder.push(...(a.p_person_ids as unknown[])); return { data: [], error: null }; },

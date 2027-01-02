@@ -68,6 +68,7 @@ const KODE_ORD: ReadonlyMap<string, string> = new Map([
   ['emne_for', 'emne'],
   ['skabt_af', 'ophav'],
   ['vaaben', 'våben'],
+  ['vaaben_personligt', 'våben, kun personen'],
   ['adopteret_barn', 'adopteret barn'],
   ['knyttet_til_ejendom', 'knyttet til ejendom'],
 ]);

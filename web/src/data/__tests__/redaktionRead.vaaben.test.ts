@@ -1,7 +1,7 @@
 import { supabase } from '../../supabase';
 import { fetchVaabenEjere, mapMediaAnvendelse } from '../redaktionRead';
 
-vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
+vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
 it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden og kun våbenkoblinger til ejere', async () => {
   const fixtures = {
@@ -45,6 +45,8 @@ it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden 
     return query as unknown as ReturnType<typeof supabase.from>;
   });
 
+  vi.mocked(supabase.rpc).mockResolvedValue({ data: { baerere: [{ relation_id: 3, person_id: 7, vaaben_id: 9, nedarves: false, navn: 'Opdigtet Prøvesen', slaegter: [2] }], arvinger: [[8, 9]] }, error: null } as never);
+
   expect(await fetchVaabenEjere()).toEqual({
     slaegter: [{ id: '1', navn: 'Birkeløv' }, { id: '3', navn: 'Dugelm', ikkeUdgivet: true }, { id: '2', navn: 'Månegran' }],
     linjer: [
@@ -52,7 +54,8 @@ it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden 
       { id: '8', navn: 'Birkeløv', kode: 'S9', slaegtId: '1' },
       { id: '4', navn: 'Nordre gren', kode: 'V', slaegtId: '2' },
     ],
-    koblinger: [{ ejerType: 'lineage', ejerId: '4', vaabenId: '9' }, { ejerType: 'lineage', ejerId: '8', vaabenId: '10' }],
+    koblinger: [{ ejerType: 'lineage', ejerId: '4', vaabenId: '9' }, { ejerType: 'lineage', ejerId: '8', vaabenId: '10' },
+      { ejerType: 'person', ejerId: '7', vaabenId: '9', baerer: { relationId: '3', navn: 'Opdigtet Prøvesen', nedarves: false, slaegtIder: ['2'] } }],
   });
 });
 

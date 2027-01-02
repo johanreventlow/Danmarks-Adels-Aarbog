@@ -84,6 +84,7 @@ export function slaegtRpc(sti: string, { sammeSom = [], ...egne }: Record<string
   })[sti.slice(4) as keyof ReturnType<typeof slaegtSvar>];
 }
 for (const sti of ['rpc/public_slaegt_personer', 'rpc/public_slaegt_familier']) TABLE_FIXTURES[sti] = slaegtRpc(sti) as unknown[];
+TABLE_FIXTURES['rpc/public_personvaaben'] = { baerere: [], arvinger: [] } as unknown as unknown[];
 
 // Personsidens kald (#622 trin 4). `data` er de rækker, prøven selv svarer med på tabellerne; resten er tabellernes standard.
 type KredsData = { person?: { id: number }[]; family_member?: unknown[]; source?: unknown[]; koordinater?: unknown[]; sammeSom?: { subjekt_id: number; objekt_id: number }[] };
@@ -333,6 +334,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
   // Læse-rpc'er med et kendt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
   const laesSvar: Record<string, (body: Record<string, unknown>) => unknown> = {
     narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => mock.koordinater, hist_for_subjekter: () => [],
+    public_personvaaben: () => ({ baerere: [], arvinger: [] }),
     public_slaegt_personer: () => slaegtSvar(mock.tabeller).public_slaegt_personer, public_slaegt_familier: () => slaegtSvar(mock.tabeller).public_slaegt_familier,
     person_offentlig: (b) => mock.tabeller.person.some((p) => p.id === b.pid && p.levende === false && !p.privat && !p.staged),
     public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),

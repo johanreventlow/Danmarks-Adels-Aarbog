@@ -25,8 +25,9 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
     ]),
     ...data.linjer.filter((l) => !data.slaegter.some((s) => s.id === l.slaegtId)).map(linjeEjer),
   ];
-  const valgte = new Set(data.koblinger.filter((k) => k.vaabenId === vaabenId).map((k) => noegle(k.ejerType, k.ejerId)));
-  const harVaaben = new Set(data.koblinger.map((k) => noegle(k.ejerType, k.ejerId)));
+  const koblinger = data.koblinger.flatMap((k) => (k.ejerType === 'person' ? [] : [k])); // personer: VaabenPersoner
+  const valgte = new Set(koblinger.filter((k) => k.vaabenId === vaabenId).map((k) => noegle(k.ejerType, k.ejerId)));
+  const harVaaben = new Set(koblinger.map((k) => noegle(k.ejerType, k.ejerId)));
   const delt = data.slaegter.some((s) => valgte.has(noegle('slaegt', s.id))
     && data.linjer.some((l) => l.slaegtId === s.id && valgte.has(noegle('lineage', l.id))));
 

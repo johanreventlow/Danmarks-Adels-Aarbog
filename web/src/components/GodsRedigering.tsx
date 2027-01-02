@@ -30,7 +30,7 @@ export const erMajorat = (slags: string | null | undefined) => (MAJORAT_SLAGS as
 // Den underordnede side af »hører under«: databasen tager kun gård eller byejendom (art NULL afvises).
 const erGaardEllerByejendom = (slags: string | null | undefined) => slags === 'gård' || slags === 'byejendom';
 
-const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const; // låser formularens felter, mens den gemmes
+export const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const; // låser formularens felter, mens den gemmes
 type Rettet = { navn: string; slags: string };
 type RunResultat = { dryRun: boolean } | undefined;
 // onKonflikt: en versionskonflikt vises af formularen selv. Falsk = formularen er væk, og siden viser fejlen.
@@ -41,7 +41,7 @@ type Gods = { id: string; navn: string | null; slags: string | null };
 const visNavn = (gods: Gods) => gods.navn || UDEN_NAVN;
 export type GodsPerson = { id: string; navn: string; aar: string; levende?: boolean; privat?: boolean };
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
-const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
+export const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
 export function GodsRedigering({ gods, side, godser, sources, personer, forvalgtPersonId, revision = 0, run, onAendret, onSammenlagt, onOpenPerson, onEjerTilfoejet, foraeldet = false }: {
   gods: Gods;
@@ -79,12 +79,12 @@ export function GodsRedigering({ gods, side, godser, sources, personer, forvalgt
 const sektion = (titel: string, ref?: React.Ref<HTMLDivElement>) => (
   <div ref={ref} tabIndex={ref ? -1 : undefined} style={{ marginTop: 24, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
 );
-const boks: React.CSSProperties = { background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' };
-const felt: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
-const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
-const knap = (aktiv: boolean): React.CSSProperties => ({ border: 0, fontSize: 13, fontWeight: 600, borderRadius: 7, padding: '8px 13px',
+export const boks: React.CSSProperties = { background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' };
+export const felt: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
+export const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
+export const knap = (aktiv: boolean): React.CSSProperties => ({ border: 0, fontSize: 13, fontWeight: 600, borderRadius: 7, padding: '8px 13px',
   cursor: aktiv ? 'pointer' : 'default', color: T.onBordeaux, background: T.bordeaux, opacity: aktiv ? 1 : 0.45 });
-const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHeight: 1.5, marginTop: 6 };
+export const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHeight: 1.5, marginTop: 6 };
 
 const ensTekst = (a: string, b: string) => a.trim() === b.trim();
 

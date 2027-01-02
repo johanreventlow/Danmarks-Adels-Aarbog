@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { personensVaaben, vaabenOversigt, type VaabenKobling } from '../index';
+import { baererTekst, laesPersonvaaben, personensVaaben, vaabenOversigt, vaabenPersonIder, type VaabenKobling } from '../index';
 
 const vaaben = ['1', '2', '3'].map((id) => ({ id, blasonering: '', note: '' }));
 const linjer = [{ id: '4', navn: 'Nordlinjen' }, { id: '5', navn: 'Sydlinjen' }];
@@ -100,5 +100,38 @@ describe('personensVaaben', () => {
   it('falder ikke tilbage til slægtens mærke, når linjevåbnet mangler billede', () => {
     const o = oversigt([slaegtsKobling, syd], { '1': [maerke] });
     expect(personensVaaben(o, ['5'])).toMatchObject({ vaaben: { id: '3' }, maerke: null });
+  });
+});
+
+describe('våben på en person', () => {
+  const koblinger = laesPersonvaaben({
+    baerere: [
+      { relation_id: 1, person_id: 70, vaaben_id: 2, nedarves: true, navn: 'Opdigtet Prøvesen', slaegter: [9] },
+      { relation_id: 2, person_id: 80, vaaben_id: 3, nedarves: false, navn: null, slaegter: [8] },
+    ],
+    arvinger: [[71, 2]],
+  });
+  const o = oversigt([slaegtsKobling, { ejerType: 'lineage', ejerId: '4', vaabenId: '1' }, ...koblinger]);
+
+  it('personens eget og det arvede går forud for linjens; andre får linjens', () => {
+    expect(personensVaaben(o, ['4'], ['70'])?.vaaben.id).toBe('2');
+    expect(personensVaaben(o, ['4'], ['71'])?.vaaben.id).toBe('2');
+    expect(personensVaaben(o, ['4'], ['99', '71'])?.vaaben.id).toBe('2');
+    expect(personensVaaben(o, ['4'], ['99'])?.vaaben.id).toBe('1');
+  });
+
+  it('våbensiden viser slægtens egne personer, ikke arvingerne, og våbnet er ikke »øvrigt«', () => {
+    expect(o.personer.map((p) => [p.personId, baererTekst(p.baerer)])).toEqual([['70', 'Opdigtet Prøvesen og efterkommerne i mandslinjen']]);
+    expect(baererTekst({ relationId: '1', navn: 'Opdigtet', nedarves: false, slaegtIder: [] })).toBe('Opdigtet');
+    expect(o.oevrige).toEqual([]);
+  });
+
+  it('en ukendt svarform er en fejl', () => {
+    for (const svar of [null, [], { baerere: [] }]) expect(() => laesPersonvaaben(svar)).toThrow('PERSONVAABEN_SVAR_UGYLDIGT');
+  });
+
+  it('personens andre poster tæller med', () => {
+    expect(vaabenPersonIder({ byId: { a: { mergedFrom: [{ personId: 'a' }, { personId: 'b' }] } } } as never, 'a')).toEqual(['a', 'b']);
+    expect(vaabenPersonIder({ byId: {} } as never, 'x')).toEqual(['x']);
   });
 });

@@ -1,7 +1,7 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { type SlaegtRaekke, buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
+import { type PersonVaabenKobling, type SlaegtRaekke, buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
@@ -30,6 +30,7 @@ type BuildAuxInput = {
   orgs: RawOrg[];
   media: RawMedia[];
   arms?: RawArms[];
+  personvaaben?: PersonVaabenKobling[] | null;
   vaabenRelationer?: Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>[] | null;
   slaegter?: SlaegtRaekke[];
   lineage?: (Pick<RawLineage, 'id' | 'navn' | 'kode'> & { slaegt_id?: number | string | null })[];
@@ -54,6 +55,7 @@ export function buildAux(
     media,
     arms,
     vaabenRelationer,
+    personvaaben,
     slaegter,
     lineage,
     citationKilder,
@@ -292,7 +294,7 @@ export function buildAux(
   // Våbenrækkernes orden bruges kun til de ukoblede våben. Ved læsefejl i koblingerne
   // udelades våbenlisten fra siden og fra feedet (feedVaaben); Redaktionen har stadig rækkerne.
   const vaaben = vaabenRelationer === null ? [] : [...vaabenListe].sort((a, b) => Number(a.id) - Number(b.id));
-  const vaabenKoblinger: Aux['vaabenKoblinger'] = [];
+  const vaabenKoblinger: Aux['vaabenKoblinger'] = [...(personvaaben ?? [])];
   for (const r of vaabenRelationer ?? []) {
     if (r.rolle !== 'vaaben' || r.objekt_type !== 'coat_of_arms') continue;
     if (r.subjekt_type === 'slaegt' || r.subjekt_type === 'lineage') {

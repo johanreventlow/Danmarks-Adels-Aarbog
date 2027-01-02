@@ -325,6 +325,7 @@ export type Database = {
       public_person_kreds: { Args: { p_person_id: number | string | null }; Returns: Json };
       public_person_source_coordinates: { Args: Record<string, never>; Returns: { person_id: number; source_id: number; legacy_line_code: string; printed_number: number; printed_number_label: string; generation_local: number; generation_global: number; kuld_label: string; provenance_kind: string; printed_page: string }[] };
       public_person_source_coordinates_samlet: { Args: Record<string, never>; Returns: Json };
+      public_personvaaben: { Args: Record<string, never>; Returns: Json };
       public_slaegt_familier: { Args: Record<string, never>; Returns: Json };
       public_slaegt_personer: { Args: Record<string, never>; Returns: Json };
       public_slaegt_udsnit: { Args: { p_slaegt_id?: number | string | null; p_person_id?: number | string | null }; Returns: Json };

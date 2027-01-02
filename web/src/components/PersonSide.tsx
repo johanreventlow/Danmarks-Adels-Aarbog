@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonOffice, SideDetalje } from '../data/public';
 import type { FamilieModel, Model } from '../data/types';
-import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, ingenPostI, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
+import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, ingenPostI, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vaabenPersonIder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
 import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { FaktaPladsholder, PersonFakta } from './PersonFakta';
@@ -545,7 +545,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
 
           {egneSlaegter.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>
-              {slaegt && <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
+              {slaegt && <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} personIder={vaabenPersonIder(model, focusId)} size={56} monogram={
                 <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 20, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
               } />}
               <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>{egneSlaegter.length > 1 ? 'Slægterne' : 'Slægten'} {slaegtnavne}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>

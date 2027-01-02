@@ -54,8 +54,8 @@ describe('PersonFeedCardView', () => {
   test('våbnet vises foran navnet, og pladsen holdes kun under hentning', () => {
     const maerke = { uri: 'https://img.invalid/v.jpg', thumbUri: 'https://img.invalid/v-t.jpg' };
     mockVaaben.mockReturnValue({ maerke, henter: false } as never);
-    renderPersonCard({ person: { ...person, linjeIder: ['5'] } });
-    expect(mockVaaben).toHaveBeenCalledWith(null, 'reventlow', ['5']);
+    renderPersonCard({ person: { ...person, linjeIder: ['5'], personIder: ['7'] } });
+    expect(mockVaaben).toHaveBeenCalledWith(null, 'reventlow', ['5'], ['7']);
     expect(JSON.stringify(screen.toJSON())).toContain(maerke.thumbUri);
 
     mockVaaben.mockReturnValue({ maerke: null, henter: true });

@@ -2,7 +2,7 @@ import {
   buildFeedOrder, TEMP_DISABLED_KINDS,
   type FeedAux, type FeedCard, type FeedInputs, type FeedStream, type Model,
 } from '@daa/feed';
-import { vaabenLinjeIder } from '@daa/core';
+import { vaabenLinjeIder, vaabenPersonIder } from '@daa/core';
 import { useCallback, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { personerMedBillede } from './personerMedBillede';
@@ -39,6 +39,7 @@ export function useAarbogFeedgrundlag() {
     person: id ? model?.byId[id] : undefined,
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
     linjeIder: id && model ? vaabenLinjeIder(model, id) : null,
+    personIder: id && model ? vaabenPersonIder(model, id) : undefined,
     slaegtSlug: id && model ? vaabenSlug(model, id, slaegter) : null,
   }), [model, aux, slaegter]);
   const vaabenTilSlug = useCallback((id: string) => vaaben.find((v) => v.id === id)?.slug ?? null, [vaaben]);
