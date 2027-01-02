@@ -3,7 +3,7 @@ import { useMemo, useRef, type PointerEvent } from 'react';
 import { T } from '../theme';
 
 const SOEJLER = 48;
-const GREB = 18;
+const GREB = 24;
 
 /**
  * Tidslinjen: en søjle pr. årti efter, hvor meget der er, og to håndtag; trækket tager det nærmeste. Årsvalget og århundrederne under
@@ -32,12 +32,12 @@ export function Tidslinje({ spaend, fra, til, onPeriode }: { spaend: AarSpaend[]
       onPointerUp={() => { traek.current = null; }} onPointerCancel={() => { traek.current = null; }}>
       <div style={{ height: SOEJLER, display: 'flex', alignItems: 'flex-end', gap: 1, borderBottom: `1px solid ${T.lineStrong}` }}>
         {fordeling.map(([aarti, antal]) => (
-          <div key={aarti} style={{ flex: 1, height: antal ? Math.max(2, (antal / hoejest) * SOEJLER) : 0, background: aarti + 9 >= fra && aarti <= til ? T.bordeaux : T.lineStrong }} />
+          <div key={aarti} style={{ flex: 1, height: antal ? Math.max(2, (antal / hoejest) * SOEJLER) : 0, background: aarti + 9 >= fra && aarti <= til ? T.bordeaux : T.lineStrong, opacity: .7 }} />
         ))}
       </div>
       {greb.map((x, i) => (
         <div key={i} style={{ position: 'absolute', top: SOEJLER - GREB / 2, left: `calc(${x * 100}% - ${GREB / 2}px)`, width: GREB, height: GREB, boxSizing: 'border-box',
-          borderRadius: '50%', background: T.surfaceRaised, border: `2px solid ${T.bordeaux}` }} />
+          borderRadius: '50%', background: T.surfaceRaised, border: `3px solid ${T.bordeaux}` }} />
       ))}
     </div>
   );

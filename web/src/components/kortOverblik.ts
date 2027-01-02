@@ -1,24 +1,23 @@
 // Det fælles korts rolige overblik og våbnene (decisions.md 2027-01-02): på afstand ét tal pr. landsdel, derefter godserne i få store
 // klynger og først helt tæt på alle steder. Samme opbygning som mobilens daaKortHtml.
 import type { Feature, FeatureCollection } from 'geojson';
-import type maplibregl from 'maplibre-gl';
-import type { ExpressionSpecification } from 'maplibre-gl';
+import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import { GODSER_MAX_ZOOM, KORT_LAG, LANDSDEL_MAX_ZOOM, MAKS_KORTSLAEGTER } from '@daa/core';
-import { KORT_SKRIFTER, SKYGGE_ID } from '@daa/map-style';
+import { KORT_SKRIFTER } from '@daa/map-style';
 import { seglId } from '@daa/map-style/tegn';
 import { T } from '../theme';
 
-export type KortOverblik = { kunGodser: boolean; landsdele: { id: string; navn: string; lat: number; lon: number; antal: number }[] };
+/** valgt: den landsdel, læseren er gået ind i. Så tegnes kun dens steder, og de andre landsdele står som ét tal. */
+export type KortOverblik = { kunGodser: boolean; valgt: string | null; steder: ReadonlySet<string> | null; landsdele: { id: string; navn: string; udland: boolean; lat: number; lon: number; antal: number }[] };
 export type KortVaaben = { slug: string; navn: string; url: string | null };
 
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
-const OVERBLIK_RADIUS_PX = 70;
-const ALT_LAG = [SKYGGE_ID, 'kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => `kort-minitegn-${l}`)];
-export const OVERBLIK_KLIKLAG = ['kort-landsdele', 'kort-mellem-klynger', 'kort-mellem', 'kort-graa-mellem'];
+const OVERBLIK_RADIUS_PX = 45; // som i den godkendte prøve: en landsdel deles i omkring 15 klynger
+const ALT_LAG = ['kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => `kort-minitegn-${l}`)];
+export const OVERBLIK_KLIKLAG = ['kort-mellem-klynger', 'kort-mellem', 'kort-graa-mellem', 'kort-vaaben-klynger'];
 const samling = (features: Feature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
 export function tilfoejOverblik(map: maplibregl.Map, segl: ExpressionSpecification) {
-  map.addSource('kort-landsdele', { type: 'geojson', data: samling([]) });
   map.addSource('kort-mellem', { type: 'geojson', data: samling([]), cluster: true, clusterRadius: OVERBLIK_RADIUS_PX, clusterMaxZoom: Math.floor(GODSER_MAX_ZOOM) });
   const skrift = { 'text-font': [...KORT_SKRIFTER.normal] };
   const mellem = { type: 'symbol', minzoom: LANDSDEL_MAX_ZOOM, maxzoom: GODSER_MAX_ZOOM } as const;
@@ -26,23 +25,70 @@ export function tilfoejOverblik(map: maplibregl.Map, segl: ExpressionSpecificati
   map.addLayer({ id: 'kort-mellem-klynger', source: 'kort-mellem', ...mellem, filter: ['has', 'point_count'],
     layout: { 'icon-image': seglId('samlet', 'fuld'), 'text-field': ['to-string', ['get', 'point_count']], ...skrift, 'text-size': 12, ...OVERLAP }, paint: { 'text-color': '#fff' } });
   map.addLayer({ id: 'kort-mellem', source: 'kort-mellem', ...mellem, filter: ['!', ['has', 'point_count']], layout: { 'icon-image': segl, ...OVERLAP } });
-  // Navnet står under tallet, men Nordsjællands over det, så det ikke dækker Sjællands tal.
-  const nord: ExpressionSpecification = ['==', ['get', 'id'], 'nordsjaelland'];
-  map.addLayer({ id: 'kort-landsdelsnavne', type: 'symbol', source: 'kort-landsdele', maxzoom: LANDSDEL_MAX_ZOOM,
-    layout: { ...skrift, 'text-field': ['get', 'navn'], 'text-size': 13, 'text-max-width': 8, 'text-anchor': ['case', nord, 'bottom', 'top'],
-      'text-offset': ['case', nord, ['literal', [0, -1.5]], ['literal', [0, 1.5]]] },
-    paint: { 'text-color': T.ink, 'text-halo-color': T.surfaceRaised, 'text-halo-width': 1.5 } });
-  map.addLayer({ id: 'kort-landsdele', type: 'symbol', source: 'kort-landsdele', maxzoom: LANDSDEL_MAX_ZOOM,
-    layout: { 'icon-image': seglId('samlet', 'fuld'), 'icon-size': 1.3, 'text-field': ['to-string', ['get', 'antal']], ...skrift, 'text-size': 13, ...OVERLAP }, paint: { 'text-color': '#fff' } });
 }
 
 export function saetOverblik(map: maplibregl.Map, overblik: KortOverblik | null, steder: Feature[]) {
-  const landsdele = overblik?.landsdele ?? [];
-  (map.getSource('kort-landsdele') as maplibregl.GeoJSONSource).setData(samling(landsdele.map(({ lat, lon, ...properties }) => (
-    { type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] } }))));
-  (map.getSource('kort-mellem') as maplibregl.GeoJSONSource).setData(samling(!overblik ? [] : overblik.kunGodser ? steder.filter((f) => f.properties?.l_gods) : steder));
-  map.setFilter('kort-graa-mellem', overblik ? (overblik.kunGodser ? ['get', 'l_gods'] : ['has', 'noegle']) : ['literal', false]);
+  const med = (f: Feature) => (!overblik?.kunGodser || f.properties?.l_gods) && (!overblik?.steder || overblik.steder.has(f.properties?.noegle));
+  (map.getSource('kort-mellem') as maplibregl.GeoJSONSource).setData(samling(overblik ? steder.filter(med) : []));
+  const slags: ExpressionSpecification = overblik?.kunGodser ? ['get', 'l_gods'] : ['has', 'noegle'];
+  map.setFilter('kort-graa-mellem', !overblik ? ['literal', false] : overblik.steder ? ['all', slags, ['in', ['get', 'noegle'], ['literal', [...overblik.steder]]]] : slags);
   for (const lag of ALT_LAG) map.setLayerZoomRange(lag, overblik ? GODSER_MAX_ZOOM : 0, 24);
+}
+
+// ---- Mærker med navn: landsdelenes tal og de få steder, der er løftet frem. Knapper, så de også kan nås med tastatur. ----
+/** Et sted, der står med navn: en landsdels bedst belyste godser, eller dér, hvor de valgte slægter mødes. */
+export type LoeftetSted = { noegle: string; navn: string; lat: number; lon: number; omtrentlig: boolean; vaaben: readonly KortVaaben[] };
+const LUFT = { x: 110, y: 30 }; // tættere navne dækker hinanden; så står kun det første, og de andre beholder deres prik
+
+const knap = (klasse: string, navn: string, tal: string | null, onTryk: () => void) => {
+  const el = document.createElement('button');
+  el.type = 'button'; el.className = klasse;
+  const b = document.createElement('b'), span = document.createElement('span');
+  b.textContent = tal;
+  span.textContent = navn; // navne kommer fra databasen: aldrig som HTML
+  el.append(b, span);
+  el.addEventListener('click', (e) => { e.stopPropagation(); onTryk(); });
+  return { el, b };
+};
+
+/** Tegner mærkerne og svarer med en oprydning. Landsdelene viger for klyngerne, når man zoomer ind uden at have valgt en. */
+export function tegnMaerker(map: maplibregl.Map, overblik: KortOverblik | null, loeftede: readonly LoeftetSted[], smal: boolean, onLandsdel: (id: string) => void, onSted: (noegle: string) => void): () => void {
+  const flest = Math.max(1, ...(overblik?.landsdele ?? []).map((l) => l.antal));
+  const landsdele = (overblik?.landsdele ?? []).filter((l) => l.id !== overblik!.valgt).map((l) => {
+    const nabo = l.udland || overblik!.valgt !== null;
+    const { el, b } = knap(`ks-egn${nabo ? ' nabo' : ''}`, l.navn, String(l.antal), () => onLandsdel(l.id));
+    el.setAttribute('aria-label', `${l.navn}, ${l.antal} steder. Vis landsdelen`);
+    const d = nabo ? 34 : (smal ? 28 : 38) + Math.sqrt(l.antal / flest) * (smal ? 14 : 30);
+    b.style.minWidth = b.style.height = `${d}px`;
+    // Ankeret er cirklens midte. Navnet står under den, men Nordsjællands over, hvor der er vand og ikke Sjællands tal.
+    const over = l.id === 'nordsjaelland';
+    el.classList.toggle('over', over);
+    return { el, maerke: new maplibregl.Marker({ element: el, anchor: over ? 'bottom' : 'top', offset: [0, over ? d / 2 : -d / 2] }).setLngLat([l.lon, l.lat]).addTo(map) };
+  });
+  const steder = loeftede.map((s) => {
+    const { el, b } = knap(`ks-loeftet${s.vaaben.length ? ' moede' : ''}${s.omtrentlig ? ' omtrentlig' : ''}`, s.navn, null, () => onSted(s.noegle));
+    el.setAttribute('aria-label', s.navn);
+    for (const { navn, url } of s.vaaben) {
+      const img = document.createElement(url ? 'img' : 'i');
+      if (url) { (img as HTMLImageElement).src = url; (img as HTMLImageElement).alt = ''; } else img.textContent = navn[0] ?? '?';
+      b.append(img);
+    }
+    return { el, maerke: new maplibregl.Marker({ element: el, anchor: 'left', offset: [s.vaaben.length ? -10 - 9 * s.vaaben.length : -8, 0] }).setLngLat([s.lon, s.lat]).addTo(map), s };
+  });
+  const ret = () => {
+    const z = map.getZoom();
+    for (const { el } of landsdele) el.hidden = z >= (overblik!.valgt === null ? LANDSDEL_MAX_ZOOM : GODSER_MAX_ZOOM);
+    const vist: { x: number; y: number }[] = []; // et sted uden synligt navn har det stadig i knappens etiket
+    for (const { el, s } of steder) {
+      const p = map.project([s.lon, s.lat]);
+      const navn = el.querySelector('span')!;
+      navn.hidden = vist.some((q) => Math.abs(p.x - q.x) < LUFT.x && Math.abs(p.y - q.y) < LUFT.y);
+      if (!navn.hidden) vist.push(p);
+    }
+  };
+  ret();
+  map.on('zoom', ret);
+  return () => { map.off('zoom', ret); for (const m of [...landsdele, ...steder]) m.maerke.remove(); };
 }
 
 // ---- Våbnene over stederne: billedets navn er »vaaben-<version>-« og ét tegn pr. plads, så slægter på samme sted står side om side. ----
@@ -53,27 +99,42 @@ export const VAABEN_KLYNGE = Object.fromEntries(PLADSER.map((p) => [p, ['any', [
 export const vaabenEgenskaber = (slugs: readonly string[], vaaben: readonly KortVaaben[]) =>
   Object.fromEntries(vaaben.flatMap(({ slug }, i) => (slugs.includes(slug) ? [[PLADSER[i], true]] : [])));
 const har = (p: string, ja: string | number, nej: string | number): ExpressionSpecification => ['case', ['boolean', ['get', p], false], ja, nej];
-const billednavn = (v: number): ExpressionSpecification => ['concat', `vaaben-${v}-`, ...PLADSER.map((p) => har(p, '1', '0'))];
+const billednavn = (v: number, art = 'vaaben'): ExpressionSpecification => ['concat', `${art}-${v}-`, ...PLADSER.map((p) => har(p, '1', '0'))];
 const antal: ExpressionSpecification = ['+', ...PLADSER.map((p) => har(p, 1, 0))] as ExpressionSpecification;
+
+const KLYNGE: ExpressionSpecification = ['has', 'point_count'];
+export const VAABEN_KLYNGELAG = 'kort-vaaben-klynger';
+const PILLE = { v: 20, tal: 34, h: 30 }; // plads pr. våben, til tallet, og højden, i pixels
 
 /** Laget ligger under stedernes tegn (`foer`), så et våben aldrig dækker naboens tal. Svaret sætter slægterne. */
 export function tilfoejVaaben(map: maplibregl.Map, foer: string): (vaaben: readonly KortVaaben[]) => void {
   let version = 0;
   let valgte: { navn: string; billede: Promise<HTMLImageElement | null> }[] = [];
-  map.addLayer({ id: 'kort-vaaben', type: 'symbol', source: 'kort-steder', filter: ['>', antal, 0],
+  map.addLayer({ id: 'kort-vaaben', type: 'symbol', source: 'kort-steder', filter: ['all', ['!', KLYNGE], ['>', antal, 0]],
     layout: { visibility: 'none', 'icon-image': billednavn(0), 'icon-anchor': 'bottom', 'icon-offset': [0, -13],
       // Steder, hvor flere slægter mødes, er større og kommer først, når pladsen er trang.
       'symbol-sort-key': ['-', antal], 'icon-size': ['case', ['>', antal, 1], 1.2, 1] } }, foer);
+  // En klynge er en lys pille: våbnene og antallet af steder.
+  map.addLayer({ id: VAABEN_KLYNGELAG, type: 'symbol', source: 'kort-steder', filter: ['all', KLYNGE, ['>', antal, 0]],
+    layout: { visibility: 'none', 'icon-image': billednavn(0, 'pille'), 'text-field': ['to-string', ['get', 'point_count']], 'text-font': [...KORT_SKRIFTER.halvfed], 'text-size': 15,
+      'text-offset': ['match', antal, ...Array.from({ length: MAKS_KORTSLAEGTER }, (_, i) => [i + 1, ['literal', [((i + 1) * PILLE.v) / 2 / 15, 0]]]).flat(), ['literal', [0, 0]]] as unknown as ExpressionSpecification,
+      ...OVERLAP }, paint: { 'text-color': T.ink } });
   map.on('styleimagemissing', ({ id }) => {
     const [art, v, flag] = id.split('-');
-    const her = art === 'vaaben' && Number(v) === version ? valgte.filter((_, i) => flag[i] === '1') : [];
+    const pille = art === 'pille';
+    const her = (pille || art === 'vaaben') && Number(v) === version ? valgte.filter((_, i) => flag[i] === '1') : [];
     if (!her.length) return;
     void Promise.all(her.map((x) => x.billede)).then((billeder) => {
       if (Number(v) !== version || !map.getLayer('kort-vaaben') || map.hasImage(id)) return;
       const c = document.createElement('canvas');
-      c.width = PX * her.length; c.height = PX;
+      c.width = pille ? 2 * (her.length * PILLE.v + PILLE.tal) : PX * her.length; c.height = pille ? 2 * PILLE.h : PX;
       const g = c.getContext('2d');
       if (!g) return;
+      if (pille) {
+        g.fillStyle = T.surfaceRaised; g.strokeStyle = T.lineStrong; g.lineWidth = 2;
+        g.beginPath(); g.roundRect(1, 1, c.width - 2, c.height - 2, PILLE.h); g.fill(); g.stroke();
+        g.translate(12, PILLE.h - 18); g.scale(36 / PX, 36 / PX); // våbnene er 18 px høje i pillen
+      }
       billeder.forEach((img, i) => {
         if (img) {
           const skala = Math.min(PX / img.width, PX / img.height);
@@ -86,7 +147,7 @@ export function tilfoejVaaben(map: maplibregl.Map, foer: string): (vaaben: reado
         g.fillStyle = T.ink; g.font = '24px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText((her[i].navn || '?')[0], (i + 0.5) * PX, PX / 2 + 1);
       });
-      map.addImage(id, g.getImageData(0, 0, c.width, PX), { pixelRatio: 2 });
+      map.addImage(id, g.getImageData(0, 0, c.width, c.height), { pixelRatio: 2 });
     });
   });
   // crossOrigin: uden den må billedet ikke læses tilbage fra lærredet.
@@ -100,7 +161,10 @@ export function tilfoejVaaben(map: maplibregl.Map, foer: string): (vaaben: reado
   return (vaaben) => {
     valgte = vaaben.slice(0, PLADSER.length).map(({ navn, url }) => ({ navn, billede: hent(url) }));
     version += 1;
-    map.setLayoutProperty('kort-vaaben', 'icon-image', billednavn(version));
-    map.setLayoutProperty('kort-vaaben', 'visibility', valgte.length ? 'visible' : 'none');
+    for (const [lag, art] of [['kort-vaaben', 'vaaben'], [VAABEN_KLYNGELAG, 'pille']] as const) {
+      map.setLayoutProperty(lag, 'icon-image', billednavn(version, art));
+      map.setLayoutProperty(lag, 'visibility', valgte.length ? 'visible' : 'none');
+    }
+    map.setFilter('kort-klynger', valgte.length ? ['all', KLYNGE, ['==', antal, 0]] : KLYNGE); // pillen står i stedet for cirklen
   };
 }

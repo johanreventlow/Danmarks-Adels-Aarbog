@@ -18,7 +18,7 @@ import { T } from '../theme';
 import { KortPynt } from './KortPynt';
 import { KortStedBoks } from './KortStedBoks';
 import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
-import { OVERBLIK_KLIKLAG, saetOverblik, tilfoejOverblik, tilfoejVaaben, VAABEN_KLYNGE, vaabenEgenskaber, type KortOverblik, type KortVaaben } from './kortOverblik';
+import { OVERBLIK_KLIKLAG, saetOverblik, tegnMaerker, tilfoejOverblik, tilfoejVaaben, VAABEN_KLYNGE, vaabenEgenskaber, type KortOverblik, type KortVaaben, type LoeftetSted } from './kortOverblik';
 import { kortStedPopupTekst } from './kortPopupTekst';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
@@ -32,6 +32,7 @@ const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-
 const MINITEGN_LAGID = KORT_LAG.map((l) => `kort-minitegn-${l}`);
 const KLIKLAG = ['kort-klynger', 'kort-steder', 'kort-graa', ...MINITEGN_LAGID];
 const INGEN_VAABEN: readonly KortVaaben[] = [];
+const INGEN_LOEFTEDE: readonly LoeftetSted[] = [];
 const TOM: FeatureCollection = { type: 'FeatureCollection', features: [] };
 // Minitegnene står i en række over det samlede segl, ét fast felt pr. lag.
 const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
@@ -108,8 +109,8 @@ function luft(ramme: HTMLElement | null, bund = 0) {
 
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, height, pynt,
-  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit, hjemomraadet,
-  faelles = false, overblik = null, onLandsdel, vaaben = INGEN_VAABEN, stedSlaegter, udsnit, hele,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit, hjemomraadet, start = null,
+  faelles = false, overblik = null, loeftede = INGEN_LOEFTEDE, onLandsdel, vaaben = INGEN_VAABEN, stedSlaegter, udsnit, hele,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -147,6 +148,8 @@ export function GeoMap({
   faelles?: boolean;
   /** Tal pr. landsdel og godserne først; null = alle steder på alle afstande. */
   overblik?: KortOverblik | null;
+  /** Steder, der står for sig selv med navn og derfor ikke tæller med i klyngerne (kun det fælles kort). */
+  loeftede?: readonly LoeftetSted[];
   onLandsdel?: (id: string) => void;
   /** Slægterne, hvis våben står ved stederne, og stedernes slægter (stedets nøgle → slug). */
   vaaben?: readonly KortVaaben[];
@@ -158,6 +161,8 @@ export function GeoMap({
   /** true: tilpas til stederne i Danmark, Holsten og Skåne, hvis der er nogen. false: til alle steder, også dem uden
    *  årstal. Udeladt: til de daterede steder, og kun til dem uden årstal, når der ingen daterede er. */
   hjemomraadet?: boolean;
+  /** Det udsnit, kortet begynder med, i stedet for alle steder. */
+  start?: [number, number, number, number] | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -238,7 +243,6 @@ export function GeoMap({
         if (aabneVedTryk.current || callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
         const feature = e.features?.[0];
         if (!feature) return;
-        if (feature.layer.id === 'kort-landsdele') { callbacksRef.current.onLandsdel?.(String(feature.properties?.id)); return; }
         const clusterId = feature.properties?.cluster_id;
         if (clusterId != null) {
           const source = map.getSource(feature.source) as maplibregl.GeoJSONSource;
@@ -328,7 +332,8 @@ export function GeoMap({
       if (!sted || !graa || !skygger) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
       // Klyngetallet er layout, ikke data: følg visTal også efter, at laget er oprettet.
       if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(tallene));
-      const almindelige = samling.steder.map((s) => stedFeature(s, false, tallene));
+      const egne = new Set(loeftede.map((s) => s.noegle)); // har deres eget mærke
+      const almindelige = samling.steder.filter((s) => !egne.has(s.noegle)).map((s) => stedFeature(s, false, tallene));
       if (saetVaabenRef.current) {
         for (const f of almindelige) Object.assign(f.properties!, vaabenEgenskaber(stedSlaegter?.get(f.properties!.noegle) ?? [], vaaben));
         if (vistVaaben.current !== vaaben) { vistVaaben.current = vaaben; saetVaabenRef.current(vaaben); }
@@ -345,7 +350,7 @@ export function GeoMap({
       const alle = hjemomraadet !== undefined ? [...samling.steder, ...samling.graa] : samling.steder.length ? samling.steder : samling.graa;
       const hjemme = hjemomraadet ? stederIHjemomraadet(alle) : [];
       const vist = hjemme.length ? hjemme : alle;
-      const bounds = boundsOf(vist.flatMap((s) => s.punkter));
+      const bounds = start && vist.length ? { minLon: start[0], minLat: start[1], maxLon: start[2], maxLat: start[3] } : boundsOf(vist.flatMap((s) => s.punkter));
       const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
       const sidste = tilpasRef.current;
       const skalTilpasses = !sidste || sidste.points !== points || sidste.periode !== periodeNoegle || sidste.visUdenAar !== visUdenAar || sidste.hjemomraadet !== hjemomraadet;
@@ -361,7 +366,7 @@ export function GeoMap({
     };
     anvendRef.current = anvend;
     anvend();
-  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom, hjemomraadet, medFiltre, overblik, vaaben, stedSlaegter, bund]);
+  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom, hjemomraadet, start, medFiltre, overblik, loeftede, vaaben, stedSlaegter, bund]);
 
   // Efter data, så et valgt udsnit vinder over den automatiske tilpasning.
   useEffect(() => {
@@ -371,6 +376,16 @@ export function GeoMap({
     const k = map.cameraForBounds([[v, s], [o, n]], { padding: luft(rammeRef.current, callbacksRef.current.hele?.bundHoejde), maxZoom: 15 });
     if (k) map.jumpTo({ center: k.center, zoom: Math.max(k.zoom ?? 0, udsnit.minZoom ?? 0) });
   }, [udsnit]);
+
+  // Landsdelenes tal og de løftede steder.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || (!overblik && !loeftede.length)) return;
+    return tegnMaerker(map, overblik, loeftede, (rammeRef.current?.clientWidth ?? 1000) < 500, (id) => callbacksRef.current.onLandsdel?.(id), (noegle) => {
+      const s = stedMapRef.current.get(noegle);
+      if (s) callbacksRef.current.hele?.onSted(s);
+    });
+  }, [overblik, loeftede]);
 
   // Ring om det sted, panelet fortæller om.
   const ringLon = hele?.valgt?.lon, ringLat = hele?.valgt?.lat;

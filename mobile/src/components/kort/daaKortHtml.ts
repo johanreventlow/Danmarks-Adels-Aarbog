@@ -38,8 +38,8 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   // Et tal på kortet er altid antal steder; hvor meget der er på ét sted, står i arket (decisions.md 2027-01-02).
   const LANDSDEL_MAX = ${LANDSDEL_MAX_ZOOM};
   const GODSER_MAX = ${GODSER_MAX_ZOOM};
-  // Lagene, der tegner alt; under overblikket venter de, til man er tæt på.
-  const ALT_LAG = ['${SKYGGE_ID}', 'kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => 'kort-minitegn-' + l)];
+  // Lagene, der tegner alt; under overblikket venter de, til man er tæt på. Skyggen har sin egen grænse (SKYGGE_MIN_ZOOM).
+  const ALT_LAG = ['kort-graa', 'kort-klynger', 'kort-steder', ...KORT_LAG.map((l) => 'kort-minitegn-' + l)];
   // Våbnene over stederne: billedets navn er »vaaben-<version>-« og ét tegn pr. plads, så slægter på samme sted står side om side.
   const VAABEN = ${indlejr(Array.from({ length: MAKS_VAABEN }, (_, i) => `v${i}`))};
   const VAABEN_PX = 22;

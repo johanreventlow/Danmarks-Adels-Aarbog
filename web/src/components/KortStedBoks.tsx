@@ -14,7 +14,7 @@ export function KortStedBoks({ sted, top, iPanel = false, maxHoejde, personNavn,
   sted: KortStedSamlet;
   /** Stedets fortælling på det fælles kort, over rækkerne. */
   top?: ReactNode;
-  /** Uden egen ramme: stedet står i kortets panel. */
+  /** Uden egen ramme og navn: kortets panel har stedet som titel. */
   iPanel?: boolean;
   /** Livsrejsen: fokuspersonens egne begivenheder vises som tekst, og en vielse som »Viet med <ægtefælle>«. */
   fokusPersonId?: string;
@@ -69,17 +69,18 @@ export function KortStedBoks({ sted, top, iPanel = false, maxHoejde, personNavn,
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: T.serif, fontSize: iPanel ? 28 : 17, fontWeight: 600, lineHeight: 1.1 }}>{sted.navn}</div>
+          {!iPanel && <div style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.1 }}>{sted.navn}</div>}
           {sted.ogsaa.length > 0 && (
             <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 2 }}>{`også: ${sted.ogsaa.join(', ')}`}</div>
           )}
         </div>
         <button
-          ref={lukRef} type="button" aria-label="Luk" onClick={onLuk}
-          style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1, color: T.inkMuted, minWidth: 32, minHeight: 32 }}
-        >×</button>
+          ref={lukRef} type="button" aria-label="Luk" onClick={onLuk} className={iPanel ? 'ks-link' : undefined}
+          style={iPanel ? undefined : { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1, color: T.inkMuted, minWidth: 32, minHeight: 32 }}
+        >{iPanel ? 'Luk stedet' : '×'}</button>
       </div>
       {top}
+      {iPanel && <h3>Her skete</h3>}
       <div style={{ marginTop: 6 }}>
         {raekker.map((r) => {
           if (r.art === 'person') {

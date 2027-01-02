@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138, §139 eller §142. Seneste ændring: [§144](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138, §139 eller §142, og dem fra 2027-01-02 efter §146. Seneste ændring: [§146](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -16,17 +16,17 @@
 | En gæst ser | 4.076 personer, ingen levende (målt 2027-01-01, §140). Resten er skjult for gæster |
 | Slægter og linjer | 6 slægter: Reventlow (`active`) og Walstorp, Muggele, Revenfeld, Bardenfleth og Ahlefeldt (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1, Bardenfleth 3, Ahlefeldt 15; hver slægt har desuden 1 rodrække (målt 2026-12-30) |
 | Kilder | 13: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3), DAA 1948 (`source` 7), DAA 1929 (`source` 8), Reventlows seks præsenslister 1997-99 til 2012-14 (`source` 10-15) og tre uden bogposter (4-6). 3.255 bogposter i alt (målt 2027-01-01) |
-| Evidens | 13.607 fakta, 18.291 påstande, 16.011 konklusioner, 17.263 kildehenvisninger (målt 2027-01-01, §142) |
-| Relationer | 2.856, heraf 834 `samme_som` (målt 2026-12-30) og 798 fra person til gods (målt 2026-12-24) |
+| Evidens | 13.645 fakta, 18.438 påstande, 16.158 konklusioner, 17.410 kildehenvisninger (målt 2027-01-02) |
+| Relationer | 3.000 (målt 2027-01-02), heraf 834 `samme_som` (målt 2026-12-30) og 798 fra person til gods (målt 2026-12-24) |
 | Familier | 1.722 familier, 6.100 medlemskaber (målt 2026-12-30) |
 | Tekster | 2.858 narrativer (målt 2026-12-30), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
-| Steder og godser | 924 steder, 450 godser |
+| Steder og godser | 924 steder, 469 godser, heraf 19 nye fra §146, og 357 organisationer, heraf 34 nye (godser og organisationer målt 2027-01-02) |
 | Medier | 252, heraf 31 portrætter fra DAA 1929 og DAA 1948 (§144; regnet som 221 i kopien 2027-01-02 plus 31); bucketen `media` er privat |
-| Ændringslog | 10.253 ændringssæt, 34.748 ændringshændelser (målt 2027-01-01) |
+| Ændringslog | 10.295 ændringssæt, 35.005 ændringshændelser (målt 2027-01-02) |
 | Import af nye slægter | 3 importer: 7b, udgivet 2026-12-26 (§116), kan skjules, men ikke fortrydes. Bardenfleth, udgivet 2026-12-28 (§130), og Ahlefeldt, udgivet 2026-12-30 (§133), kan skjules og i 14 dage fortrydes, hvis ingen har rettet i personerne |
-| Tillæg | 7: Reventlows seks præsenslister, udgivet 2026-12-31 og 2027-01-01 (§138), og 87 øvrige oplysninger om Walstorp, Muggele og Revenfeld, udgivet 2027-01-01 (§142), alle på personer, basen havde i forvejen |
+| Tillæg | 8: Reventlows seks præsenslister, udgivet 2026-12-31 og 2027-01-01 (§138), og 87 øvrige oplysninger om Walstorp, Muggele og Revenfeld, udgivet 2027-01-01 (§142), og 105 oplysninger om de samme slægters godser og embeder, udgivet 2027-01-02 (§146), alle på personer, basen havde i forvejen |
 | Narrativkontrakt | version 2 |
-| Base | PostgreSQL 17.6, **462 MB** (målt 2027-01-01; den gratis plans grænse er 500 MB, så pladsen skal afklares før næste store import), Supabase, EU |
+| Base | PostgreSQL 17.6, **400 MB** (målt 2027-01-02, mod 462 MB dagen før; den gratis plans grænse er 500 MB), Supabase, EU |
 
 ## Adgang
 
@@ -40,7 +40,7 @@
 - **En person, som en trykt årbogs spor peger på, kan ikke slettes med fortrydelse,** kun med »Slet helt« (`private.person_slet_spaerring`, §122).
 - **En familie med `type = 'ugift union'` vises som »uden for ægteskab«,** ikke som ægtefæller. Redaktøren sætter den med `red_set_familie_type` (§123).
 - **Bogens tekst om en person, der slettes helt, kan dækkes** i kilder, der står i `private.bogtekst_sletbar`. Der står de seks præsenslister (§124, §138).
-- **En import kan være et tillæg,** der føjer oplysninger til personer, basen har i forvejen (§136). De seks præsenslister er de første (§138). Et tillæg kan også skrive »nævnt«, dåb, begravelse og dekoration (§141).
+- **En import kan være et tillæg,** der føjer oplysninger til personer, basen har i forvejen (§136). De seks præsenslister er de første (§138). Et tillæg kan også skrive »nævnt«, dåb, begravelse og dekoration (§141) og godser og embeder (§145).
 - **Et tillæg kan også oprette nye børn og ægtefæller** (§139). De bliver oprettet som levende og private. Ingen er oprettet endnu.
 - **En død person er skjult for gæster og medlemmer i ti år efter dødsfaldet.** Er dødsåret ukendt, er personen skjult, når fødslen ligger inden for 110 år (§135).
 - **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde, note og al tekst, der ikke er

@@ -25,7 +25,11 @@ prod-kopi fandt tre databasefejl, som er rettet i prod 2026-12-23 (§112, PR #86
 med en efterfølgende redaktionel rettelse af bl.a. køn, forældreforbindelser og tre datoer ([historik §116](../database-historik.md)). Importen kan
 skjules og udgives igen, men ikke længere fortrydes. Visningen pr. slægt (S13) er merget på web, telefon og i Redaktionen; telefonen får den ved
 næste telefonbyg.
-**Ikke nået:** L2 (de øvrige fakta, S7b; `fact_create` skriver kun navn samt fødsel og død uden sted), L3 (godser og embeder, S9), slægternes
+**L2 er i prod 2027-01-01:** 87 øvrige oplysninger (titler, tilnavne, »nævnt«, dåb, begravelser, en orden og vielser) som tillæg ([historik §141 og §142](../database-historik.md)).
+**L3 er i prod 2027-01-02:** 105 oplysninger om godser, embeder, hofembeder, rang og militær tjeneste (109 forhold, 19 nye godser og 34 nye organisationer) som tillæg
+([historik §145 og §146](../database-historik.md)).
+
+**Ikke nået:** de sidste adlinger og adelsnavne, slægternes
 indledninger (S10) og færdigbeviset i spec'ens §10 som helhed. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22
 ([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.

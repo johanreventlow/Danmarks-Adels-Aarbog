@@ -5,6 +5,13 @@
 Feltet stod øverst på alle personer og kunne gemmes uden et spørgsmål, også når forældrene var registreret. Nu står det under »Familie«, og har personen forældre, spørger siden først og nævner dem.
 Kun web, ingen databaseændring.
 
+## 2027-01-02 — Kort og stamtræ rettet efter prøverne
+
+På kortet over alle slægter vokser landsdelenes cirkler med antallet. Vælger man en landsdel, bliver naboerne stående som ét tal, og de bedst belyste godser får navn. Vælger man to eller flere
+slægter, står våben og antal samlet i klyngerne, mødestederne har navn, og panelet har »Her mødes de«. Nyt i panelet er også »Steder med flest oplysninger«, og et steds panel har stedet som titel,
+slægterne knyttet til det og »I nærheden«. Den røde plet, som skyggerne for omtrentlige placeringer samlede sig til langt ude, er væk på web og i appen. I stamtræet får træet på telefon pladsen,
+indtil man trykker på et kort, og personer uden våben har en lille grå figur. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Ny menu og forside, og kort og stamtræ som i de godkendte prøver
 
 Menuen er nu **Slægter · Stamtræ · Kort · Søg** i samme rækkefølge på web og i appen. `/slaegter` viser alle slægter, og forsiden viser højst seks: dem, man følger, derefter dem, man senest har
@@ -78,8 +85,10 @@ personen er gift med eller barn af. På web står valget i adressen (`/soeg?slae
 ## 2027-01-02 — Godser og embeder fra årbogen kan føres ind og tages tilbage igen (#883)
 
 Databasen kan nu tage imod de 105 godkendte oplysninger om godser, embeder, hofembeder, rang og militær tjeneste for Walstorp, Muggele og Revenfeld. De bliver til rigtige forhold mellem personen og godset
-eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Intet er ført ind endnu. Kræver blokken `tillaeg-l3` i
+eller organisationen med bogens egne ord som kilde. Importen kan fortrydes i 14 dage, og imens kan de nye godser ikke omdøbes eller flyttes. Kræver blokken `tillaeg-l3` i
 databasen (`docs/runbooks/2027-01-02-tillaeg-l3-ddl.md`).
+
+De 105 oplysninger er i prod samme dag: 109 forhold på 29 personer, 19 nye godser og 34 nye organisationer (`docs/database-historik.md` §145 og §146).
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 

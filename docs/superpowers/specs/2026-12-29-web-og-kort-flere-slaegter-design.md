@@ -1,7 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status 2/1-2027:** A1, B1, A3 og B2 er bygget og på main. A2 (menu, `/slaegter` og forside) og rettelsen af kortets og stamtræets udseende
-efter de godkendte prøver bygges i samme PR. Tilbage: kortets valg i adressen, »Det er min forfar« på web og #792.
+**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Tilbage: kortets valg i adressen, »Det er min forfar« på web og #792.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
 
