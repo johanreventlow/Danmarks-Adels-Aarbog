@@ -72,13 +72,12 @@ Målt 2/1 på prøvekopien med gæstens data, alle 3.256 personer i de seks slæ
 | Slægtskab mellem to i slægten | 9.000 af 9.000 par | ingen |
 | **Aarbogens kolonner, ét skridt ned** | 3.900 af 3.929 | **24 af de 29 forskelle er hos personer, der ikke selv er på kanten** |
 
-Mærket i opgave 7 fangede hver eneste forskel i træet (0 uden mærke). I kolonnerne findes der ikke en lige så enkel regel, så de venter på hele registret.
+En person på kanten, eller med en forælder på kanten, stod bag hver eneste forskel i træet (0 uden), så mærkerne i opgave 7 dækker dem. I testdata kan også antallet af børn mangle, når et barnebarn selv er på kanten. I kolonnerne findes der ikke en lige så enkel regel, så de venter på hele registret.
 
 **Det, der venter på resten.** Trykker læseren på noget af dette, før resten er der, står træet, med »Henter …« ved knappen eller personen, og handlingen udføres, når den er landet:
 
 - Aarbogens kolonner og »I familie?«
-- et valg af en person på kanten eller uden for slægten (`!personerHer.has(id)`)
-- en adresse med `?fokus=` på en person, udsnittet ikke har
+- et valg eller en adresse med `?fokus=` på en person, der ikke er i `slaegtModel.persons` (slægtens egne og deres ægtefæller). `personerHer` er for bred: den har også indgifte familier, og med dem i midten mangler der kort
 
 »Til dig« og »Det er mig« for en læser fra en anden slægt og »Senest set« fra andre slægter kommer frem, når resten lander. De sekunder uden er acceptable; de må bare ikke give en fejl eller glemme noget.
 
@@ -103,8 +102,8 @@ det **ikke**. Hver har sin test i opgaven i parentes.
 5. **Bogmærker** slås op gennem modellens id'er. Et udsnit kender ikke alle; gemte id'er, det ikke kender, må hverken ændres eller slettes (opgave 5).
 6. **»Senest set«** i »Start fra« springer personer over, som modellen ikke har (`synligeSenestSet`), så besøgte fra andre slægter mangler, til resten er hentet. De må ikke slettes af det gemte (opgave 8).
 7. **Godsernes årstal på kortet.** `buildGeo` springer et ejerskab over, når ejeren ikke er i modellen, og godset kan forsvinde i en valgt periode (opgave 5).
-8. **Antal søskende:** en knap »3 søskende« er forkert, når en forælder er på kanten (opgave 7).
-9. **Skiftet til hele registret** må ikke flytte træet, lukke det, læseren har foldet ud, tømme »‹ Tilbage«, skifte startperson eller hente panelet igen (opgave 8).
+8. **Antal søskende og børn:** knapperne er forkerte, når en forælder eller personen selv er på kanten (opgave 7).
+9. **Skiftet til hele registret** må ikke flytte midten eller fjerne kort, lukke det, læseren har foldet ud, tømme »‹ Tilbage«, skifte startperson eller hente panelet igen (opgave 8).
 
 ---
 
@@ -238,12 +237,13 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 ### Opgave 7: Træet ved, hvem der ikke er hentet helt
 
-**Filer:** `packages/core/src/types.ts` (`FamilieModel.ikkeHeltHentet?: ReadonlySet<string>`), `stortTrae.ts` og dens tests, `web/src/data/udsnitModel.ts`, `tests/sql/fixtures/udsnit-622-data.sql`.
+**Filer:** `packages/core/src/types.ts` (`FamilieModel.ikkeHeltHentet?: ReadonlySet<string>`; udsnittet har allerede feltet), `stortTrae.ts` og dens tests, `tests/sql/fixtures/udsnit-622-data.sql`.
 
 - [ ] Føj en mor på kanten med et barn af en anden mand, uden for udsnittet, til testdata, og skriv `udsnit-622.json` og `udsnit-622-redaktoer.json` igen. Uden hende er der måske ingen forskel at fange.
-- [ ] Test over begge filer, for hver person i slægten som midte, i fire opsætninger (Familie; Familie på smal skærm; Slægt med tre og med seks led): træet af udsnittet er lig træet af hele registret, bortset fra kort, hvor mærket er sat.
-      Testen skal ramme mindst ét mærke og fejle, når mærket fjernes.
+- [ ] Test over begge filer, for hver person i `slaegtModel.persons` som midte, i fire opsætninger (Familie; Familie på smal skærm; Slægt med tre og med seks led), også med børn og søskende foldet ud: træet af udsnittet er lig træet af hele
+      registret, bortset fra det, mærkerne dækker. Testen skal ramme mindst ét af hvert mærke og fejle, når et af dem fjernes.
 - [ ] `TraeKort.soeskendeUkendt?: boolean`: sat af `opstilTrae`, når en af personens forældre er i `ikkeHeltHentet`. Da sættes `soeskende` ikke, så knappen ikke vises. Søskende, der står som kort ved midten, bliver stående.
+- [ ] `TraeKort.boernUkendt?: boolean`: sat, når personen selv er i `ikkeHeltHentet`. Da sættes `boern` ikke, og der er ingen foldeknap. Kendt tilfælde i testdata: midte 920004, tre led, kortet 920014.
 - [ ] Test, at alt er uændret, når feltet ikke er sat. Mobilen bruger `byggFokusRaekker` og `tree.ts`, som ikke ændres.
 - [ ] Commit: `feat(core): stamtræet ved, hvem der ikke er hentet helt (#622)`
 
@@ -253,19 +253,26 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 **Skiftet**
 
-- [ ] `udsnitsside` gælder også `tree`, når adressen har en slægt. Er hele registret hentet, bruger stamtræet det straks; `useUdsnit` bliver ellers ved det viste udsnit, og det skal den fortsat gøre på slægtens side og kort.
-- [ ] `modelIBaggrund` er også sand for stamtræet, når udsnittet er vist, for alle roller. Aldrig samtidig med udsnittets eget kald.
+- [ ] `udsnitsside` gælder også `tree`, når adressen har en slægt. På stamtræet er `udsnit` null, så snart `model` findes, og `modelSynlig` regnes af det, så beskeden om manglende oplysninger virker efter skiftet. `useUdsnit` selv bliver
+      ved det viste udsnit, og det skal slægtens side og kort fortsat gøre.
+- [ ] Én `traeModel` (`model ?? udsnittets`). Den erstatter `model` i: linjefilteret, andre navne til søgningen, `traePath`, `backName`, effekten, der følger adressen, `TreeView`, `StartFra` og panelet til højre. Typetjekket fanger dem ikke,
+      for `null` er tilladt dér. Hver skal ses virke i en test, før resten lander.
+- [ ] `modelIBaggrund` er også sand for stamtræet, for alle roller, når træet er vist, og panelets biografi er hentet eller panelet er lukket. Aldrig samtidig med udsnittets eget kald.
+- [ ] Besiddelsernes slægter (`public_besiddelse_slaegter`) hentes kun til slægtens side og kort, ikke til stamtræet, og stamtræet viser ikke deres fejl.
 - [ ] Test for gæst, medlem og redaktør: ét `public_slaegt_udsnit`, træet vises, derefter ét `loadModel`. Med en ikke-udgivet slægt for redaktøren.
-- [ ] Test skiftet med en `loadModel`, der holdes tilbage: fold søskende ud, vælg en anden person, skift til Slægt, flyt træet, og lad så resten lande. Opstilling, udsnit af fladen, valgt person, »‹ Tilbage« og adresse er uændrede,
-      og panelets detaljer hentes ikke igen. Derefter virker »‹ Tilbage« gennem alle skridt.
+- [ ] Test skiftet med en `loadModel`, der holdes tilbage: fold søskende ud, vælg en anden person, skift til Slægt, flyt træet, og lad så resten lande. Midten, udsnittet af fladen, valgt person, »‹ Tilbage« og adresse er uændrede, intet
+      kort forsvinder (der må komme flere), og panelets detaljer hentes ikke igen, heller ikke efter mere end ti sekunder som redaktør. Det kræver, at effekten bag panelet følger indholdet af `fokusMedlemmer` og `udgaveKontekst`, ikke objekterne. Derefter virker »‹ Tilbage« gennem alle skridt.
 - [ ] Test uden `?fokus=`: startpersonen er den samme før og efter skiftet, også når læserens egen person er i en anden slægt.
+- [ ] Test med »Bogmærker« valgt i træets søgning: listen og knappen bliver stående under skiftet. I dag tømmes bogmærkerne, når id-kortet skifter; behold de viste, til de nye er hentet, men aldrig på tværs af login og logout.
 - [ ] Udsnit, der ikke findes (`null`), fejler eller giver `brugFuld`: som på slægtens side. Et `brugFuld` henter kun hele registret én gang.
 
 **Det, der venter på resten**
 
-- [ ] Ét sted holder på den ventende handling (højst én; en ny erstatter den). Den udføres, når hele registret er landet, og glemmes ved et nyt valg, en ny side, login og logout. Test hver af de fire.
-- [ ] Aarbogen og »I familie?« fra træet; et kort på kanten; en søgning, hvor svaret er uden for slægten. Hver har en test, hvor svaret er det samme som med hele registret fra start.
-- [ ] `?fokus=` på en person, udsnittet ikke har, også et gammelt id: træet siger »Henter …«, adressen røres ikke, og den nuværende nødløsning (startpersonen) gælder først, når heller ikke hele registret har personen.
+- [ ] `Folgesvend` holder på den ventende handling som data, ikke som en funktion, der ville bruge den gamle model: `{ slags: 'aarbog' | 'iFamilie' | 'vaelg' | 'midte' | 'adresse'; id: string | null }`. Højst én; en ny erstatter den. Den
+      udføres efter den første tegning med hele registret og glemmes ved et nyt valg, en ny side, login og logout. Test hver af de fire.
+- [ ] Porten ligger, før noget ændres: i `StortTrae` før `egetValg`, `gem` og `onNoter`, også i `aabnGren` og `visVeje`, som selv vælger en person bagefter; i `TreeView` før skiftet til Aarbogen. »Senest set« noteres først, når handlingen udføres.
+- [ ] Aarbogen og »I familie?« fra træet; et kort på kanten; en indgiftet fra en anden slægt. Hver har en test, hvor svaret er det samme som med hele registret fra start.
+- [ ] `?fokus=` på en person uden for `slaegtModel.persons`, også på kanten, og et gammelt id: vises et træ allerede, bliver det stående med »Henter …« (ellers fjernes `StortTrae`, og »‹ Tilbage« er tabt); ellers siger siden »Henter …«. Adressen røres ikke, og den nuværende nødløsning (startpersonen) gælder først, når heller ikke hele registret har personen.
 - [ ] Fejler hentningen i baggrunden, siger siden intet, og træet kan stadig bruges. Trykker læseren derefter på noget, der kræver resten, hentes igen, og en ny fejl vises med »Prøv igen« ved handlingen, ikke som en fejlside.
 - [ ] »I familie?« siger aldrig »ingen forbindelse« af et udsnit.
 - [ ] »Senest set« fra en anden slægt kommer frem, når resten lander, og det gemte er uændret imens.
@@ -274,7 +281,7 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 ### Opgave 9: Startfilen og e2e for stamtræet
 
-- [ ] `tidligeKald.ts`: `tree` med slægt som slægtens side; uden slægt som i dag. Kaldene låses med test, og startfilen holder sig under 5 kB.
+- [ ] `tidligeKald.ts`: `tree` med slægt sender udsnittet og de små fælles tabeller, men ikke besiddelsernes slægter; uden slægt som i dag. Kaldene låses med test, og startfilen holder sig under 5 kB.
 - [ ] e2e med et langsomt svar på hele registret: træet kan bruges, mens der ventes; Aarbogen og »I familie?« venter og svarer rigtigt; en ægtefælle fra en anden slægt og tilbage; tastatur og skærmlæsertekst på »Henter …«; smal skærm.
 - [ ] e2e som redaktør med en ikke-udgivet slægt.
 - [ ] Commit: `test(web): stamtræet på tværs af slægter (#622)`
@@ -289,15 +296,15 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 ## Færdigt, når
 
-- [ ] 100 rolige åbninger af hver af de fire sider: træet, siden og kortet vises i alle. `57014` i baggrundshentningen tælles og skrives ned; den må ikke kunne ses. Årsagen (flere tunge kald på samme tid) får sin egen ændring.
+- [ ] 100 rolige åbninger af hver af de fire sider: ikke flere, der aldrig bliver klar, end med den gamle udgave, målt skiftevis. `57014` i baggrundshentningen tælles og skrives ned; den må ikke kunne ses. Årsagen (flere tunge kald på samme tid) får sin egen ændring.
 - [ ] Stamtræet vises hurtigere end i dag, også for redaktøren, målt skiftevis.
 - [ ] En slægts side eller stamtræ venter ikke på hele registrets personer, og hver slægt i testdata viser præcis det samme som før.
 - [ ] Et login- eller logout-skift viser aldrig den tidligere læsers udsnit.
-- [ ] **20.000 personer:** der findes ingen færdig testbase af den størrelse. Før PR B merges, laves den lokalt af opdigtede slægter, og stamtræet i en slægt på 2.000 måles mod designets krav på højst 3,5 s, til træet er tegnet.
-      Baggrundshentningen af 20.000 vil være for tung; det løses af trin 4 og 5, og indtil da måles den kun. Ahlefeldt har
-      allerede 2.073 poster, så den tid, læseren mærker, måles i prod uanset.
+- [ ] Ahlefeldts træ (2.073 poster) vises inden for designets 3,5 s.
 
 ## Givet videre til trin 4
+
+**Prøven med 20.000 opdigtede personer** hører til her: først når trin 4 og 5 er færdige, kan hentningen af hele registret i baggrunden undværes, og indtil da ville den afgøre resultatet.
 
 **Navnelisten tog 0,4-1,4 s pr. del i prod.** Alle opslag er 4-5 gange langsommere dér end på kopien, så det er ikke kun den. Men den er den dyreste, fordi del 0 prøver synligheden af de samme personer flere gange. Trin 4
 begynder med at prøve hver person én gang, som slægtsudsnittet gør, og måle igen. Før det må ingen side vente på den. Trin 2 bruger den ikke.
