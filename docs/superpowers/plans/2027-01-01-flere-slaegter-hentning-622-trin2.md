@@ -111,6 +111,36 @@ det **ikke**. Hver har sin test i opgaven i parentes.
 
 I alt 36 af 240 åbninger (15 %) fik mindst ét kald afvist, og 15 (6 %) viste ikke siden inden for 20 sekunder. Afvisningerne kom i klumper: 1 i anden fjerdedel af målingen, 19 i tredje.
 
+**Efter del 1 (PR #1034), målt 2/1-2027.** Først de samme fire sider som ovenfor, 60 åbninger af hver:
+
+| Side | Typisk klar | 90 % | Aldrig klar (20 s) | Åbninger med `57014` | Data |
+|---|---|---|---|---|---|
+| Reventlow | 2,5 s | 4,5 s | 4 | 12 | 137 kB |
+| Ahlefeldt | 2,5 s | 7,6 s | 2 | 16 | 127 kB |
+| Reventlow, stamtræ | 3,6 s | 7,5 s | 9 | 24 | 211 kB |
+| Ahlefeldt, stamtræ | 3,5 s | 7,3 s | 3 | 8 | 212 kB |
+
+Stamtræet er ikke ændret, men fik også flere afvisninger end før. Databasens travlhed svinger altså for meget til at sammenligne afvisninger fra to tidspunkter. Derfor blev den gamle (main `5eff8f632`) og den nye udgave
+åbnet skiftevis, 30 gange hver pr. side:
+
+| Side og udgave | Typisk klar | 90 % | Aldrig klar | Åbninger med `57014` |
+|---|---|---|---|---|
+| Reventlow, gammel | 2,9 s | 6,9 s | 5 | 8 |
+| Reventlow, ny | 2,3 s | 5,9 s | 2 | 5 |
+| Ahlefeldt, gammel | 3,3 s | 6,9 s | 1 | 4 |
+| Ahlefeldt, ny | 1,8 s | 7,4 s | 2 | 6 |
+
+Ny udgave var hurtigst i 46 af 60 par, typisk med ca. 1 sekund. **Afvisningerne er ikke blevet sjældnere:** 11 af 60 åbninger mod 12 af 60. Det er nu mest `public_slaegt_udsnit` selv, der rammer grænsen på 3 sekunder (14 af 22
+afviste kald). Målet om ingen `57014` er ikke nået, og del 2 kan ikke ventes at nå det alene. Mål fremover altid gammel og ny skiftevis.
+
+**Hvorfor databasen stadig afviser kald (undersøgt 2/1-2027, kun læsning):**
+
+- *Målt:* ét kald af `public_slaegt_udsnit` ad gangen gik godt 14 af 14 gange (0,7-1,3 s). To eller tre samtidige gik godt, indtil alle på én gang hang i 2-3 s og derefter var hurtige igen. Det sker uden hjemmesiden og uden andre brugere.
+- *Målt:* under udfaldene ventede ingen forespørgsel på lås, disk eller netværk. En ren regneopgave ved siden af gik i normalt tempo ved et udfald, men blev op til 15 gange langsommere, når en hel side blev hentet direkte.
+- *Målt:* efter en pause åbnes alle 10 forbindelser på ny i samme øjeblik, når næste besøgende kommer. De første sidefulde er langsommere.
+- *Målt:* er `/api/forside-data` ikke gemt (fx lige efter en udgivelse), tager den 10,8 s at bygge, og siden laver ca. 50 kald i stedet for 25.
+- *Sandsynligt, ikke bevist:* maskinen mangler hukommelse (224 MB er sat af til databasens egen cache på den mindste størrelse). Supabases egen side over hukommelse og swap kan af- eller bekræfte det.
+
 ### Opgave 2: Udsnittet som model
 
 **Filer:** opret `web/src/data/udsnit.ts`; prøv i `web/src/data/__tests__/udsnit622.test.ts` (databasens egne svar i `tests/fixtures/udsnit-622.json`) og `web/src/data/__tests__/udsnit.test.ts`;

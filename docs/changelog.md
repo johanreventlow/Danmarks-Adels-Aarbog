@@ -28,6 +28,11 @@ web. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-des
 På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
 anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
 
+## 2027-01-02 — Slægtens side og kortet henter kun deres egen slægt (#622, web)
+
+Gæster og medlemmer henter ikke længere hele registret for at se én slægts side eller kort. Siden er typisk klar ca. 1 sekund hurtigere og henter godt 40 % mindre. Databasen afviser stadig kald lige så tit som før,
+når den er travl. Skiftet fra slægtens side til stamtræet er langsommere første gang, indtil stamtræet også er lavet om. Måletal i `docs/superpowers/plans/2027-01-01-flere-slaegter-hentning-622-trin2.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
 Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slægt er valgt. Slægterne er selv med øverst i resultatet med våben og link. »Søg i [slægt]« på slægtens
