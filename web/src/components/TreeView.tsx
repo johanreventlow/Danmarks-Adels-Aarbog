@@ -14,8 +14,11 @@ import { useSmalSkaerm } from '../useSmalSkaerm';
 import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
+import { HELE, type Resten } from '../data/traeResten';
+import { KortFejl } from './KortFejl';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn, meId }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn, meId, resten = HELE }: {
+  resten?: Resten; // hvad der venter på hele registret, når træet kun har slægtens udsnit
   meId?: string | null;
   slaegtNavn?: string | null; // null: træet uden slægt (personen hører til flere eller ingen)
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
@@ -48,8 +51,8 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   // Memoiseret som mobil (tree.tsx): undgår gen-beregning ved urelaterede parent-re-renders
   // (browse-tastetryk, bogmærke-toggle) — den delte bygger er byte-identisk, memo er kun call-site.
   const cols = useMemo(
-    () => (model && variant === 'B' && anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, model.genCoordsByPerson, model.parentsUnknownByPerson) : []),
-    [model, variant, anchorId, up, down],
+    () => (model && resten.helt && variant === 'B' && anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, model.genCoordsByPerson, model.parentsUnknownByPerson) : []),
+    [model, resten.helt, variant, anchorId, up, down],
   );
 
   // Ankeret følger fokus-personen. Nulstil (ryd begge drill-retninger) KUN ved EKSTERN navigation.
@@ -107,7 +110,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
 
   if (!model || !focusId) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   const f = model.byId[focusId];
-  if (!f) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Ukendt person.</div>;
+  if (!f) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>{resten.helt ? 'Ukendt person.' : 'Henter…'}</div>;
   const childCount = (id: string) => model.indexes.childIdx[id]?.size ?? 0;
   const hasParents = (id: string) => (model.indexes.parentsByChild[id]?.length ?? 0) > 0;
 
@@ -141,7 +144,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
           {(['familie', 'slaegt', 'B'] as const).map((v) => {
             const active = variant === v;
             return (
-              <button key={v} type="button" aria-pressed={active} onClick={() => setVariant(v)} style={{ padding: '7px 16px', borderRadius: 7, border: 0, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkSecondary }}>{v === 'B' ? 'Aarbogen' : v === 'slaegt' ? 'Slægt' : 'Familie'}</button>
+              <button key={v} type="button" aria-pressed={active} onClick={() => { if (v !== variant) resten.vent(null); setVariant(v); }} style={{ padding: '7px 16px', borderRadius: 7, border: 0, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkSecondary }}>{v === 'B' ? 'Aarbogen' : v === 'slaegt' ? 'Slægt' : 'Familie'}</button>
             );
           })}
         </div>
@@ -150,7 +153,11 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
       {/* Søgning-i-træet (§4): søgefelt + fane-bånd + resultat-grid, over selve træet. */}
       <TreeSearch {...search} />
 
-      {!search.showResults && variant === 'B' && (
+      {/* Kolonnerne viser også linjens andre personer og deres familier, så de venter på hele registret. */}
+      {!search.showResults && variant === 'B' && !resten.helt && (resten.fejlede
+        ? <KortFejl tekst="Aarbogens kolonner kunne ikke hentes." onProevIgen={resten.proevIgen} />
+        : <div role="status" style={{ padding: '24px 0', color: T.inkMuted }}>Henter…</div>)}
+      {!search.showResults && variant === 'B' && resten.helt && (
         <div ref={colsRef} data-scroll style={{ display: 'flex', gap: 14, overflowX: 'auto', padding: '10px 0 16px', alignItems: 'flex-start' }}>
           {cols.map((col) => (
             <div key={col.key} style={{ flex: 'none', width: 208, display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -238,7 +245,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
       {/* Bliver stående bag søgeresultaterne: »I familie?« venter på svaret, og Tilbage skal kunne huske. */}
       {variant !== 'B' && (
         <div style={{ display: search.showResults ? 'none' : undefined }}>
-          <StortTrae model={model} valgt={focusId} meId={meId} vis={variant} onVis={setVariant} onFocus={onFocus} onNoter={onNoter} onOpen={onOpen} onMidte={onMidte ?? onPick}
+          <StortTrae model={model} resten={resten} valgt={focusId} meId={meId} vis={variant} onVis={setVariant} onFocus={onFocus} onNoter={onNoter} onOpen={onOpen} onMidte={onMidte ?? onPick}
             nulstilToken={nulstilToken} smal={smal} personHref={personHref} hasBookmark={hasBookmark} onToggleBookmark={onToggleBookmark} />
         </div>
       )}

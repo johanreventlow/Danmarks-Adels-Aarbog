@@ -20,7 +20,7 @@ vi.mock('../data/auth', () => ({
   currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(), onAuthChange: () => () => {}, loginFejlTekst: () => '',
 }));
 vi.mock('../data/bookmarks', () => ({
-  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), has: () => false, toggle: vi.fn() }),
+  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), viste: new Set<string>(), has: () => false, toggle: vi.fn() }),
 }));
 
 import Folgesvend from '../Folgesvend';

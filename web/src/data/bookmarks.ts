@@ -51,6 +51,7 @@ export function useBookmarks(
   userId: string | null,
   canonicalIdById: Record<string, string>,
 ): {
+  viste: ReadonlySet<string>; // som ids, men bliver stående, mens samme brugers liste hentes igen
   ids: Set<string>; has(id: string): boolean; canSave: boolean; ready: boolean; hydrationVersion: number;
   fejl: boolean; genindlaes(): void; toggle(id: string): void;
 } {
@@ -160,7 +161,7 @@ export function useBookmarks(
   );
 
   return {
-    ids, has: (id) => kendte.has(canon(id)), canSave: userId != null,
+    ids, viste: kendte, has: (id) => kendte.has(canon(id)), canSave: userId != null,
     ready, hydrationVersion, fejl: userId != null && fejl, genindlaes, toggle,
   };
 }

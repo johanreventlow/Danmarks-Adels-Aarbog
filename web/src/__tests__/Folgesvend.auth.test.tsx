@@ -44,7 +44,7 @@ vi.mock('../data/auth', () => ({
   onAuthChange: (cb: (event: string, userId: string | null) => void) => { mocks.authCb = cb; return () => { mocks.authCb = null; }; },
 }));
 vi.mock('../data/bookmarks', () => ({
-  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), has: () => false, toggle: vi.fn() }),
+  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), viste: new Set<string>(), has: () => false, toggle: vi.fn() }),
 }));
 vi.mock('../components/TreeView', () => ({
   TreeView: (props: { model: { persons: { name: string }[] } | null }) => <div>{'Stamtræ: ' + (props.model?.persons ?? []).map((p) => p.name).join(',')}</div>,
