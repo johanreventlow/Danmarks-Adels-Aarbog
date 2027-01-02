@@ -269,6 +269,13 @@ SELECT pg_temp.tl3_proev('findes, periode skrevet '||quote_nullable(x.per),'gods
   p_kald=>format('SELECT public.red_tilfoej_ejerforhold(-95101,-95121,''ejer'',%L,-97091,NULL,''Prøvebogens ord'')',x.per))
 FROM (VALUES ('1712–31','TILLAEG_FORHOLD_FINDES'),('1712-1731','TILLAEG_FORHOLD_FINDES'),('1712 - 31','TILLAEG_FORHOLD_FINDES'),('(1712-31)','TILLAEG_FORHOLD_FINDES'),
   ('1712-32',NULL),('1712-',NULL),('-1731',NULL),('1712',NULL),('1712 o. 31',NULL),(NULL,NULL)) x(per,kode) \g /dev/null
+-- En periode, laes_periode ikke læser, sammenlignes som tekst; stregerne regnes for ens, hvem der end skrev den korte og den lange. Ordene omkring dem gør ikke, og i en rolle er stregen et tegn som andre.
+SELECT pg_temp.tl3_proev(format('findes, ulæst periode skrevet %s, og forslagets er »%s«',x.per,x.ny),'rang',pg_temp.tl3_med('rang','{forhold,0,periode}',jsonb_build_object('tekst',x.ny)),x.kode,
+  p_kald=>format('SELECT public.red_tilfoej_embede(-95103,-95131,%L,%L,false,-97091,NULL,''Prøvebogens ord'')','Generalmajors Rang',x.per))
+FROM (VALUES ('ca. 1712–31','ca. 1712-31','TILLAEG_FORHOLD_FINDES'),('ca. 1712-31','ca. 1712–31','TILLAEG_FORHOLD_FINDES'),('ca. 1712—31','ca. 1712-31','TILLAEG_FORHOLD_FINDES'),('ca. 1712−31','ca. 1712‑31','TILLAEG_FORHOLD_FINDES'),
+  ('ca. 1712 31','ca. 1712-31',NULL),('ca. 1712-32','ca. 1712–31',NULL),('efter 1712-31','ca. 1712–31',NULL)) x(per,ny,kode) \g /dev/null
+SELECT pg_temp.tl3_proev('stregen i en rolle er ikke en periodes','rang',pg_temp.tl3_med('rang','{forhold,0,rolle}','{"tekst":"Kvaste-Foged"}'),NULL,
+  p_kald=>'SELECT public.red_tilfoej_embede(-95103,-95131,''Kvaste–Foged'',NULL,false,-97091,NULL,''Prøvebogens ord'')') \g /dev/null
 -- Redaktøren har rettet et forhold: bogens udsagn står stadig på det, og derfor findes det. Også hendes egen nye rolle og periode tæller.
 SELECT pg_temp.tl3_proev('findes, men rettet til '||x.rolle||' '||coalesce(x.per,'uden periode'),'gods',pg_temp.tl3_payload('gods'),x.kode,
   p_kald=>format('SELECT public.red_ret_ejerforhold(public.red_tilfoej_ejerforhold(-95101,-95121,%L,%L,-97091,NULL,''Prøvebogens ord''),%L,%L)',x.foer,x.per1,x.rolle,x.per))

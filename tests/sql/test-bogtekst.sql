@@ -2091,8 +2091,9 @@ BEGIN
     SELECT bogtekst_test.id('liste1'),'c3','apply',repeat('1',64),repeat('2',64),repeat('3',64),repeat('4',64),repeat('5',64),repeat('6',64),'x','1','{}',authorized_elements,principal_id,gen_random_uuid(),expires_at FROM private.reimport_authorization WHERE id=v_s3 RETURNING id INTO v_sag;
   -- Af A's to påstande har den ene nu også stamtavlen som kilde.
   SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
-  -- De næste er tillæggets, når basen har tillægskernen (trin 6 i fixturen): et erhverv og, når basen har formen tekst_dato, et leveår. De er skrevet sidst.
-  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,(SELECT (2+count(*))::text FROM bogtekst_test.ids WHERE navn IN ('binding_faktum','binding_leveaar')));
+  -- De næste er tillæggets, når basen har tillægskernen (trin 6 i fixturen): et erhverv og, når basen har formen tekst_dato, et leveår, og når
+  -- basen har skriveren til godser og embeder, to forhold. De er skrevet sidst.
+  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,(SELECT (2+count(*))::text FROM bogtekst_test.ids WHERE navn IN ('binding_faktum','binding_leveaar','binding_gods','binding_embede')));
   INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa[1],bogtekst_test.id('stamtavle'));
   PERFORM set_config('session_replication_role','origin',true);
 
@@ -2565,6 +2566,15 @@ BEGIN
     PERFORM pg_temp.skal('ingen_steder den læste dato',(SELECT string_agg(DISTINCT t.tabel,' ') FROM pg_temp.med_ord('1733-02-03') t),NULL);
     PERFORM pg_temp.skal('ingen_steder leveårets binding',private.assertion_binding_current(bogtekst_test.uid('binding_leveaar'))::text,'false');
   END IF;
+  -- Forholdene: rollen og perioden står på relationen og i påstanden, de læste ord også i den godkendte payload. Det nye gods og amtet står endnu.
+  IF EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_gods') THEN
+    PERFORM pg_temp.skal('ingen_steder de læste ord før',(SELECT string_agg(DISTINCT tabel,' ' ORDER BY tabel) FROM foer WHERE r::text ~ 'Zherredsfoged|"1788"'),
+      'private.reimport_authorization public.assertion public.relation');
+    PERFORM pg_temp.skal('ingen_steder forholdenes ord',(SELECT string_agg(DISTINCT t.tabel,' ') FROM pg_temp.med_ord('Zherredsfoged|"1788"|Zfoged|ejede 1712|1712-31') t),NULL);
+    PERFORM pg_temp.skal('ingen_steder forholdenes bindinger',(SELECT string_agg(private.assertion_binding_current(vaerdi::uuid)::text,',') FROM bogtekst_test.ids WHERE navn IN ('binding_gods','binding_embede')),'false,false');
+    PERFORM pg_temp.skal('ingen_steder forholdene',(SELECT count(*)::text FROM public.relation WHERE (objekt_type,objekt_id) IN (('estate',bogtekst_test.id('zgods')),('organisation',bogtekst_test.id('amt')))),'0');
+    PERFORM pg_temp.skal('ingen_steder godset og amtet',(SELECT navn FROM public.estate WHERE id=bogtekst_test.id('zgods'))||' '||(SELECT navn FROM public.organisation WHERE id=bogtekst_test.id('amt')),'Zgodsby Zamtet');
+  END IF;
   PERFORM pg_temp.skal('ingen_steder redaktørens egne',(SELECT count(*)::text FROM pg_temp.med_ord('Zaxaria') WHERE tabel LIKE 'public.%' AND tabel<>'public.change_event'),'4');
   PERFORM pg_temp.skal('ingen_steder note',(SELECT evidence->>'note' FROM private.source_persona_identity WHERE source_persona_id=pg_temp.ubundet_a()),repeat('█',27));
   -- M og C lever videre med deres egne navne, men bogens lag må ikke have ordene om dem fra A's poster.
@@ -2639,6 +2649,9 @@ BEGIN
     FROM (SELECT * FROM (SELECT * FROM jsonb_to_recordset(pg_temp.uden()) u(rolle text,person text,v jsonb) UNION ALL SELECT l.rolle,l.person,l.v-'familier' FROM laest_foer l WHERE person IN ('F','K','B')) f(rolle,person,foer)
             CROSS JOIN LATERAL pg_temp.laest(f.rolle,f.person) efter) x CROSS JOIN LATERAL jsonb_object_keys(x.foer) k WHERE NOT pg_temp.ens(x.foer->k,x.efter->k);
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED de_andre: %',v; END IF;
+  -- A's nye gods og det kendte amt er uændrede (kun_planen siger det samme for hver anden række).
+  SELECT string_agg(f.tabel,', ') INTO v FROM foer f LEFT JOIN efter e ON e.tabel=f.tabel AND e.pk=f.pk WHERE f.tabel IN ('public.estate','public.organisation') AND e.r IS DISTINCT FROM f.r;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED de_andre: % er ændret',v; END IF;
   IF (SELECT count(*) FROM laest_foer l WHERE l.v->'tekster'<>'[]')<5 THEN RAISE EXCEPTION 'TEST_FAILED de_andre: ingen biografier at sammenligne'; END IF;
 END $t$;
 \echo OK de_andre

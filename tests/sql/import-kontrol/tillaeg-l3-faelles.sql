@@ -1,5 +1,5 @@
 -- Fixturen til godser og embeder (#883, docs/superpowers/plans/2027-01-01-7b-l3-skriver.md). Læses af gruppen l3 (trinnene, tillaeg-l3-skriver.sql) og
--- gruppen l3_afslut (afslutning, frist og fortrydelse, tillaeg-l3-afslut.sql) i tests/sql/test-tillaeg-kerne.sql, som giver hjælperne (ar_*, tf_*, tg_*, ts_*).
+-- gruppen l3_afslut (afslutning, frist og fortrydelse, tillaeg-l3-afslut.sql) og gruppen l3_slet (»Slet helt«, tillaeg-l3-sletning.sql) i tests/sql/test-tillaeg-kerne.sql, som giver hjælperne (ar_*, tf_*, tg_*, ts_*).
 -- Alle navne, steder og datoer er opdigtede. Fixturen committes, så låsekaldet kan stå først i sin transaktion.
 --   -95101 A  død; -95102 er samme person som A     -95103 B  død     -95104 C  nulevende
 --   -95121 Prøvelund   -95122 Skyggeslette (»ikke et gods«)   -95123 Gammel Kvistegård (lagt sammen med Prøvelund)   -95124 Fjernelund
@@ -185,3 +185,35 @@ EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
 END $$;
 -- Payloaden med én ændring på stien p_sti.
 CREATE FUNCTION pg_temp.tl3_med(p_navn text,p_sti text,p_ny jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_set(pg_temp.tl3_payload(p_navn),p_sti::text[],p_ny) $$;
+
+-- ---------- en hel udgivelse (l3_afslut og l3_slet) ----------
+CREATE TEMP TABLE tl3_nye(navn text PRIMARY KEY, art text NOT NULL);
+INSERT INTO tl3_nye VALUES ('Kvasteborg','gods'),('Det opdigtede Hof','organisation'),('Kvisteborg','gods');
+-- Alle trin til og med udgivelsen, men ikke afslutningen. Det første nye gods og den første nye organisation får samme id. p_liste er godkendelsens nye mål, og p_opret er dem, der bliver oprettet.
+CREATE FUNCTION pg_temp.tl3_udgiv(p_med text[] DEFAULT '{embede,gods,hof,koeb,krig,naevnt,nyt-gods,rang}',
+  p_liste text[] DEFAULT ARRAY['Kvasteborg','Det opdigtede Hof'],p_opret text[] DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('l3-ny'); v_navn text; v_id bigint; v_personer jsonb:=(SELECT jsonb_agg(p ORDER BY id) FROM public.person p);
+BEGIN
+  v_id:=greatest(nextval(pg_get_serial_sequence('public.estate','id')),nextval(pg_get_serial_sequence('public.organisation','id')),800000);
+  PERFORM setval(pg_get_serial_sequence('public.estate','id'),v_id),setval(pg_get_serial_sequence('public.organisation','id'),v_id);
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','l3-ny',pg_temp.tl3_ark(p_med,ARRAY(SELECT pg_temp.tl3_nyt(art,navn) FROM tl3_nye WHERE navn=ANY(p_liste))));
+  PERFORM pg_temp.tf_beslut(i,'nyt_maal',pg_temp.tl3_nyt(art,navn),jsonb_build_object('art',art,'navn',navn)) FROM tl3_nye WHERE navn=ANY(coalesce(p_opret,p_liste));
+  FOREACH v_navn IN ARRAY p_med LOOP
+    PERFORM pg_temp.tf_accept(i,v_navn);
+    PERFORM pg_temp.tl3_tjek_skrevet(v_navn,pg_temp.tl3_payload(v_navn),pg_temp.tl3_skriv(v_navn,pg_temp.tl3_payload(v_navn),true));
+  END LOOP;
+  -- Hverken kvittering, hændelse eller skriveliste har et ord fra forslagene, målene eller de læste værdier.
+  PERFORM pg_temp.ts_tjek('ingen ord i hændelserne',NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch c USING (batch_id)
+    WHERE c.import_id=i AND e.operation='tillaeg' AND e.element_id ~ '^tillaeg:(forhold|nyt_maal):'
+      AND (e.payload-ARRAY['trin','authorized_payload_sha256','result_receipt']<>'{}' OR regexp_replace((e.payload->'result_receipt')::text,'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|: -?[0-9]+','','g')
+        ~* 'prøve|kvist|kvaste|lund|borg|hof|oberst|amtmand|foged|ritmester|general|ejer|ejede|16[0-9]{2}|17[0-9]{2}')));
+  PERFORM pg_temp.ts_tjek('intet hul i dækningen',NOT EXISTS (SELECT 1 FROM private.import_daekning(i) WHERE hul>0),(SELECT jsonb_agg(d) FROM private.import_daekning(i) d)::text);
+  PERFORM pg_temp.ts_tjek('alle personer er urørt, også deres viste felter',v_personer=(SELECT jsonb_agg(p ORDER BY id) FROM public.person p));
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+END $$;
+-- Et id fra kvitteringen i den gældende kørsel: forslag, leddets nummer fra 0 og felt.
+CREATE FUNCTION pg_temp.tl3_k(p_navn text,p_nr integer,p_felt text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT e.payload#>>ARRAY['result_receipt','forhold',p_nr::text,p_felt] FROM tf_forslag f JOIN private.reimport_event e ON e.element_id='tillaeg:forhold:'||f.noegle
+    JOIN private.creation_import_batch c USING (batch_id) JOIN private.creation_import i ON i.id=c.import_id AND i.koersel=c.koersel WHERE f.navn=p_navn
+$$;

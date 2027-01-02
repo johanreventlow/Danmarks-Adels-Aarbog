@@ -18072,7 +18072,7 @@ DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','ca9a575331f464f365ea9df3469928c9','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '6f17c4de97a58827955663ef679fea55' ELSE CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '00fe86be896a98691210335472e0ba17' ELSE '2e24eb9d219c4afe13cf19e40c719c7b' END END,'v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '6f17c4de97a58827955663ef679fea55' ELSE CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '00fe86be896a98691210335472e0ba17' ELSE '0f5d0984c38586d751320fbf82e1db6c' END END,'v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
     ('private.tillaeg_udgivelse_vagt()','0d618ee1899ca0e6273a7a608d09ce77','v',true,'search_path=pg_catalog, public, private',''),
@@ -18312,7 +18312,7 @@ BEGIN
     ('private.tillaeg_familie(uuid,text)','2fcc0d3252998bcac1fa8f568dff1522','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)','51679fa82d9077ae3479f0750ab49933','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)','8217d6005e53bf158bfb229bb36c43db','v',false,'search_path=pg_catalog, public, private'),
-    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '00fe86be896a98691210335472e0ba17' ELSE '2e24eb9d219c4afe13cf19e40c719c7b' END,'v',true,'search_path=pg_catalog, public, private'),
+    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '00fe86be896a98691210335472e0ba17' ELSE '0f5d0984c38586d751320fbf82e1db6c' END,'v',true,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_ny_person_ok(uuid,uuid,bigint)','85cc6fc1c2cf4b2e34425d91a99e57ee','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_nye_kontrol(uuid)','7dbe3a414c0b196928ea456d129e4060','s',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_nye_raekker(uuid)','14206073f8f35b3c5d7b0c536a5d3040','s',false,'search_path=pg_catalog, private'),
@@ -18615,14 +18615,14 @@ BEGIN
     ('private.tillaeg_nye_maal(uuid)','99b2d23e7b1a96c1c42181dca0835fa1','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_nyt_maal(private.creation_import,private.reimport_batch,text,jsonb)','015e3d9c86da410f95aca173568c7b18','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_forhold_felt(jsonb,text)','f8ac6aca56b82f7d9bbdb54a881cf66b','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb)','3daa6a44b97a23c1758cd8a40eb2ca9d','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_trin_forhold(private.creation_import,private.reimport_batch,text,jsonb)','9519b3b357179f1f0cdb18bd7915bede','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_trin()','c63cac4a000ec77f2bbfddaa49541a85','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','7bfa4b829e495c1a4349dc3bdb71af9b','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_kvittering_ord()','2aa9967a2d1b471088d7bf9c843de9da','s',false,'search_path=pg_catalog, private'),
     ('public.red_saet_estate(bigint,text,text,text,text)','df8d0ff1a666d67c7d9dfbd4541f450f','v',true,'search_path=public'),
     ('public.red_flyt_estate_relation(bigint,bigint)','4113f19a4d472c5be30bf25c2941dbb5','v',true,'search_path=public'),
     ('public.red_sammenlaeg_estate(bigint,bigint)','10c09ff14a1b5e7400bf63a4a2f5897b','v',true,'search_path=public'),
-    ('public.red_tillaeg_afslut(uuid)','2e24eb9d219c4afe13cf19e40c719c7b','v',true,'search_path=pg_catalog, public, private')
+    ('public.red_tillaeg_afslut(uuid)','0f5d0984c38586d751320fbf82e1db6c','v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);

@@ -1,36 +1,6 @@
 -- Afslutning, frist og fortrydelse af godser og embeder (#883, planens opgave 4). Fixturen er tillaeg-l3-faelles.sql. tests/sql/test-tillaeg-l3-afslut.sh
 -- kører gruppen på sin egen base:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=l3_afslut -f tests/sql/test-tillaeg-kerne.sql
-CREATE TEMP TABLE tl3_nye(navn text PRIMARY KEY, art text NOT NULL);
-INSERT INTO tl3_nye VALUES ('Kvasteborg','gods'),('Det opdigtede Hof','organisation'),('Kvisteborg','gods');
--- Alle trin til og med udgivelsen, men ikke afslutningen. Det første nye gods og den første nye organisation får samme id. p_liste er godkendelsens nye mål, og p_opret er dem, der bliver oprettet.
-CREATE FUNCTION pg_temp.tl3_udgiv(p_med text[] DEFAULT '{embede,gods,hof,koeb,krig,naevnt,nyt-gods,rang}',
-  p_liste text[] DEFAULT ARRAY['Kvasteborg','Det opdigtede Hof'],p_opret text[] DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE i uuid:=pg_temp.tf_id('l3-ny'); v_navn text; v_id bigint; v_personer jsonb:=(SELECT jsonb_agg(p ORDER BY id) FROM public.person p);
-BEGIN
-  v_id:=greatest(nextval(pg_get_serial_sequence('public.estate','id')),nextval(pg_get_serial_sequence('public.organisation','id')),800000);
-  PERFORM setval(pg_get_serial_sequence('public.estate','id'),v_id),setval(pg_get_serial_sequence('public.organisation','id'),v_id);
-  PERFORM pg_temp.tf_beslut(i,'godkendelse','l3-ny',pg_temp.tl3_ark(p_med,ARRAY(SELECT pg_temp.tl3_nyt(art,navn) FROM tl3_nye WHERE navn=ANY(p_liste))));
-  PERFORM pg_temp.tf_beslut(i,'nyt_maal',pg_temp.tl3_nyt(art,navn),jsonb_build_object('art',art,'navn',navn)) FROM tl3_nye WHERE navn=ANY(coalesce(p_opret,p_liste));
-  FOREACH v_navn IN ARRAY p_med LOOP
-    PERFORM pg_temp.tf_accept(i,v_navn);
-    PERFORM pg_temp.tl3_tjek_skrevet(v_navn,pg_temp.tl3_payload(v_navn),pg_temp.tl3_skriv(v_navn,pg_temp.tl3_payload(v_navn),true));
-  END LOOP;
-  -- Hverken kvittering, hændelse eller skriveliste har et ord fra forslagene, målene eller de læste værdier.
-  PERFORM pg_temp.ts_tjek('ingen ord i hændelserne',NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch c USING (batch_id)
-    WHERE c.import_id=i AND e.operation='tillaeg' AND e.element_id ~ '^tillaeg:(forhold|nyt_maal):'
-      AND (e.payload-ARRAY['trin','authorized_payload_sha256','result_receipt']<>'{}' OR regexp_replace((e.payload->'result_receipt')::text,'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|: -?[0-9]+','','g')
-        ~* 'prøve|kvist|kvaste|lund|borg|hof|oberst|amtmand|foged|ritmester|general|ejer|ejede|16[0-9]{2}|17[0-9]{2}')));
-  PERFORM pg_temp.ts_tjek('intet hul i dækningen',NOT EXISTS (SELECT 1 FROM private.import_daekning(i) WHERE hul>0),(SELECT jsonb_agg(d) FROM private.import_daekning(i) d)::text);
-  PERFORM pg_temp.ts_tjek('alle personer er urørt, også deres viste felter',v_personer=(SELECT jsonb_agg(p ORDER BY id) FROM public.person p));
-  PERFORM public.red_import_skrevet(i);
-  PERFORM pg_temp.tg_overgang(i,'activate');
-END $$;
--- Et id fra kvitteringen i den gældende kørsel: forslag, leddets nummer fra 0 og felt.
-CREATE FUNCTION pg_temp.tl3_k(p_navn text,p_nr integer,p_felt text) RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT e.payload#>>ARRAY['result_receipt','forhold',p_nr::text,p_felt] FROM tf_forslag f JOIN private.reimport_event e ON e.element_id='tillaeg:forhold:'||f.noegle
-    JOIN private.creation_import_batch c USING (batch_id) JOIN private.creation_import i ON i.id=c.import_id AND i.koersel=c.koersel WHERE f.navn=p_navn
-$$;
 -- En række mere på importens skriveliste, skrevet af det samme element som en række, den allerede har i tabellen.
 CREATE FUNCTION pg_temp.tl3_egen(p_tabel text,p_id bigint) RETURNS text LANGUAGE sql AS $$
   SELECT format('; INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen) SELECT import_id,batch_id,element_id,seq+1000,tabel,%L,op,klasse,egen '
@@ -46,6 +16,17 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='P3210';
   EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL; WHEN OTHERS THEN v_fejl:=SQLERRM; END;
   PERFORM pg_temp.ts_tjek('afslut: '||p_tjek,v_fejl IS NOT DISTINCT FROM p_kode,coalesce(v_fejl,'ingen fejl'));
+END $$;
+
+-- Gælder bindingen, når rækkerne er ændret? Alt rulles tilbage.
+CREATE FUNCTION pg_temp.tl3_gaelder(p_sql text,p_binding text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE v boolean;
+BEGIN
+  BEGIN
+    PERFORM pg_temp.tl3_uden_vagt(p_sql); v:=private.assertion_binding_current(p_binding::uuid);
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL; END;
+  RETURN v;
 END $$;
 
 -- Et gods, importen ikke kender.
@@ -71,6 +52,25 @@ SELECT pg_temp.tl3_liste('ét nyt gods med to forhold','{nyt-gods,koeb}','{Kvast
 SELECT pg_temp.tl3_liste('et nyt mål på listen er ikke oprettet','{nyt-gods}','{Kvasteborg,Kvisteborg}','{Kvasteborg}','TILLAEG_NYE_MAAL_AFVIGER') \g /dev/null
 SELECT pg_temp.tl3_liste('et nyt gods har intet forhold','{nyt-gods}','{Kvasteborg,Kvisteborg}',NULL,'TILLAEG_NYE_MAAL_AFVIGER') \g /dev/null
 SELECT pg_temp.tl3_liste('en ny organisation har intet forhold','{nyt-gods}','{Kvasteborg,Det opdigtede Hof}',NULL,'TILLAEG_NYE_MAAL_AFVIGER') \g /dev/null
+-- Et trin, der tager fejl: fejlen sættes ind i trinnet selv, fixturens kontrol af hver række slås fra, og alle otte forslag går hele vejen til udgivelsen.
+-- Trinnet skriver også bindingens bevis, så kun godkendelsens liste kan afsløre det.
+CREATE FUNCTION pg_temp.tl3_trinfejl(p_tjek text,p_fra text,p_til text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE d text:=pg_get_functiondef('private.tillaeg_trin_forhold'::regproc); v_id bigint:=pg_sequence_last_value(pg_get_serial_sequence('public.relation','id'));
+BEGIN
+  PERFORM pg_temp.ts_tjek('trinfejl: stykket står én gang: '||p_tjek,length(d)-length(replace(d,p_fra,''))=length(p_fra),p_fra);
+  EXECUTE replace(d,p_fra,p_til);
+  CREATE OR REPLACE FUNCTION pg_temp.tl3_tjek_skrevet(p_navn text,p_payload jsonb,q jsonb) RETURNS void LANGUAGE sql AS 'SELECT';
+  PERFORM pg_temp.tl3_udgiv();
+  PERFORM pg_temp.tl3_afslut('trinnet tog fejl: '||p_tjek,'SELECT 1','TILLAEG_SKRIVNING_UVENTET');
+  RAISE EXCEPTION USING ERRCODE='P3211';
+-- De næste forhold skal stadig have samme id'er som fakta ovenfor.
+EXCEPTION WHEN SQLSTATE 'P3211' THEN PERFORM setval(pg_get_serial_sequence('public.relation','id'),v_id);
+END $$;
+SELECT pg_temp.tl3_trinfejl(x.tjek,x.fra,x.til) FROM (VALUES
+  ('kun det første led er skrevet','WITH ORDINALITY e(x,nr) ORDER BY nr LOOP','WITH ORDINALITY e(x,nr) WHERE nr=1 ORDER BY nr LOOP'),
+  ('hvert led har det første leds rolle','v_rolle:=f->''rolle''->>''kode''; v_rolle_ev:=f->''rolle'';','v_rolle:=p_payload#>>''{forhold,0,rolle,kode}''; v_rolle_ev:=p_payload#>''{forhold,0,rolle}'';'),
+  ('alle perioder er tabt','v_periode:=CASE WHEN f->''periode''<>''null'' THEN','v_periode:=CASE WHEN false THEN'),
+  ('»nævnt som« er tabt','v_type:=CASE WHEN f->''naevnt_som''=''true'' THEN ''floruit'' END;','v_type:=NULL; f:=f||''{"naevnt_som":false}'';')) x(tjek,fra,til) \g /dev/null
 ROLLBACK;
 \echo 'OK l3_nye_maal'
 
@@ -84,8 +84,24 @@ SELECT pg_temp.ts_tjek('forholdene har samme id som fremmede fakta',(SELECT coun
   JOIN public.fact f ON w.tabel='relation' AND to_jsonb(f.id)=w.pk->'id')) \g /dev/null
 SELECT pg_temp.tl3_k('gods',0,'relation_id') AS r,pg_temp.tl3_k('gods',0,'assertion_id') AS a,pg_temp.tl3_k('gods',0,'conclusion_id') AS k,pg_temp.tl3_k('gods',0,'citation_id') AS c,
   pg_temp.tl3_k('gods',1,'relation_id') AS r2,pg_temp.tl3_k('gods',1,'assertion_id') AS a2,pg_temp.tl3_k('gods',1,'citation_id') AS c2,
-  pg_temp.tl3_k('embede',0,'relation_id') AS e,pg_temp.tl3_k('embede',0,'citation_id') AS ec,pg_temp.tl3_k('nyt-gods',0,'maal_id') AS nyt,pg_temp.tl3_k('hof',0,'maal_id') AS hof \gset
+  pg_temp.tl3_k('gods',0,'promotion_id') AS p,pg_temp.tl3_k('gods',1,'promotion_id') AS p2,pg_temp.tl3_k('koeb',0,'promotion_id') AS pk,pg_temp.tl3_k('embede',0,'relation_id') AS e,pg_temp.tl3_k('embede',0,'citation_id') AS ec,pg_temp.tl3_k('nyt-gods',0,'maal_id') AS nyt,pg_temp.tl3_k('hof',0,'maal_id') AS hof \gset
 SELECT pg_temp.tl3_afslut('alt er, som trinnene skrev det','SELECT 1',NULL) \g /dev/null
+-- Et led med alt, det blev til, slettet; og rolle, periode eller »nævnt som« ændret ens på forhold, påstand og bevis, så de tre stadig er enige.
+CREATE FUNCTION pg_temp.tl3_slettet(p_navn text,p_nr integer) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT format('DELETE FROM private.interpretation_promotion WHERE id=%L; DELETE FROM public.citation WHERE id=%s; DELETE FROM public.conclusion WHERE id=%s; DELETE FROM public.assertion WHERE id=%s; DELETE FROM public.relation WHERE id=%s; ',
+    pg_temp.tl3_k(p_navn,p_nr,'promotion_id'),pg_temp.tl3_k(p_navn,p_nr,'citation_id'),pg_temp.tl3_k(p_navn,p_nr,'conclusion_id'),pg_temp.tl3_k(p_navn,p_nr,'assertion_id'),pg_temp.tl3_k(p_navn,p_nr,'relation_id'))
+$$;
+CREATE FUNCTION pg_temp.tl3_ens(p_navn text,p_nr integer,p_rolle text,p_periode text,p_type text,p_bevis jsonb) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT format('UPDATE public.relation SET (rolle,periode_raw,period_type)=(%1$L,%2$L,%3$L) WHERE id=%4$s; UPDATE public.assertion SET (vaerdi_tekst,date_raw,date_qualifier)=(%1$L,%2$L,%3$L) WHERE id=%5$s; UPDATE private.interpretation_promotion SET evidence=evidence||%6$L WHERE id=%7$L',
+    p_rolle,p_periode,p_type,pg_temp.tl3_k(p_navn,p_nr,'relation_id'),pg_temp.tl3_k(p_navn,p_nr,'assertion_id'),p_bevis,pg_temp.tl3_k(p_navn,p_nr,'promotion_id'))
+$$;
+CREATE FUNCTION pg_temp.tl3_sum(p_ord text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT jsonb_build_object('sha256',encode(sha256(convert_to(p_ord,'UTF8')),'hex')) $$;
+SELECT pg_temp.ts_tjek('bindingen gælder stadig, når alt er ændret ens: '||x.navn,pg_temp.tl3_gaelder(x.sql,x.p)) FROM (VALUES
+  ('rolle',pg_temp.tl3_ens('gods',0,'forpagter','1712-31',NULL,'{"rolle":{"kode":"forpagter"}}'),pg_temp.tl3_k('gods',0,'promotion_id')),
+  ('læst rolle',pg_temp.tl3_ens('rang',0,'Generalmajors Titel',NULL,NULL,jsonb_build_object('rolle',pg_temp.tl3_sum('Generalmajors Titel'))),pg_temp.tl3_k('rang',0,'promotion_id')),
+  ('ingen periode',pg_temp.tl3_ens('gods',0,'ejer',NULL,NULL,'{"periode":null}'),pg_temp.tl3_k('gods',0,'promotion_id')),
+  ('læst periode',pg_temp.tl3_ens('hof',0,'Hofjunker','1692',NULL,jsonb_build_object('periode',pg_temp.tl3_sum('1692'))),pg_temp.tl3_k('hof',0,'promotion_id')),
+  ('nævnt som',pg_temp.tl3_ens('naevnt',0,'Foged','1690',NULL,'{"naevnt_som":false}'),pg_temp.tl3_k('naevnt',0,'promotion_id'))) x(navn,sql,p) \g /dev/null
 SELECT pg_temp.tl3_afslut(x.tjek,x.sql,x.kode) FROM (VALUES
   ('en konklusion om et fremmed forhold',format('UPDATE public.conclusion SET target_id=-95141 WHERE id=%s',:'k'),'TILLAEG_KONKLUSION_FREMMED'),
   ('en konklusion om det faktum, der har forholdets id',format('UPDATE public.conclusion SET target_type=''fact'' WHERE id=%s',:'k'),'TILLAEG_KONKLUSION_FREMMED'),
@@ -113,7 +129,24 @@ SELECT pg_temp.tl3_afslut(x.tjek,x.sql,x.kode) FROM (VALUES
   ('citatet er væk',format('DELETE FROM public.citation WHERE id=%s',:'c'),'TILLAEG_SKRIVNING_UVENTET'),
   ('to led har byttet række',format('UPDATE public.assertion SET target_id=CASE target_id WHEN %1$s THEN %2$s ELSE %1$s END WHERE id IN (%3$s,%4$s)',:'r',:'r2',:'a',:'a2'),'TILLAEG_SKRIVNING_UVENTET'),
   ('to led har byttet gods',format('UPDATE public.relation SET objekt_id=CASE objekt_id WHEN -95121 THEN -95124 ELSE -95121 END WHERE id IN (%s,%s)',:'r',:'r2'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('to led har byttet gods, også i beviset',format('UPDATE public.relation SET objekt_id=CASE objekt_id WHEN -95121 THEN -95124 ELSE -95121 END WHERE id IN (%s,%s); UPDATE private.interpretation_promotion SET evidence=evidence||jsonb_build_object(''maal_id'',CASE id WHEN %L THEN -95124 ELSE -95121 END) WHERE id IN (%3$L,%4$L)',:'r',:'r2',:'p',:'p2'),'TILLAEG_SKRIVNING_UVENTET'),
   ('to citater har byttet påstand',format('UPDATE public.citation SET assertion_id=CASE assertion_id WHEN %1$s THEN %2$s ELSE %1$s END WHERE assertion_id IN (%1$s,%2$s)',:'a',:'a2'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('et led er slettet',pg_temp.tl3_slettet('gods',0),'TILLAEG_SKRIVNING_UVENTET'),
+  ('det sidste led er slettet',pg_temp.tl3_slettet('gods',1),'TILLAEG_SKRIVNING_UVENTET'),
+  ('et helt forslag er slettet',pg_temp.tl3_slettet('gods',0)||pg_temp.tl3_slettet('gods',1),'TILLAEG_SKRIVNING_UVENTET'),
+  ('rollen er en anden end den godkendte, ens alle steder',pg_temp.tl3_ens('gods',0,'forpagter','1712-31',NULL,'{"rolle":{"kode":"forpagter"}}'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('den læste rolle er en anden end den godkendte, ens alle steder',pg_temp.tl3_ens('rang',0,'Generalmajors Titel',NULL,NULL,jsonb_build_object('rolle',pg_temp.tl3_sum('Generalmajors Titel'))),'TILLAEG_SKRIVNING_UVENTET'),
+  ('den godkendte periode mangler alle steder',pg_temp.tl3_ens('gods',0,'ejer',NULL,NULL,'{"periode":null}'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('der er en periode, som ingen har godkendt, alle steder',pg_temp.tl3_ens('rang',0,'Generalmajors Rang','1702',NULL,jsonb_build_object('periode',pg_temp.tl3_sum('1702'))),'TILLAEG_SKRIVNING_UVENTET'),
+  ('den læste periode er en anden end den godkendte, ens alle steder',pg_temp.tl3_ens('hof',0,'Hofjunker','1692',NULL,jsonb_build_object('periode',pg_temp.tl3_sum('1692'))),'TILLAEG_SKRIVNING_UVENTET'),
+  ('»nævnt som« er tabt alle steder',pg_temp.tl3_ens('naevnt',0,'Foged','1690',NULL,'{"naevnt_som":false}'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('kvitteringen har naboleddets binding',format('UPDATE private.reimport_event SET payload=jsonb_set(payload,''{result_receipt,forhold,0,promotion_id}'',to_jsonb(%L::text)) WHERE payload#>''{result_receipt,forhold,0,relation_id}''=''%s''',:'p2',:'r'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingerne på to led har byttet påstand',format('UPDATE private.interpretation_promotion SET target_id=-1 WHERE id=%3$L; UPDATE private.interpretation_promotion SET target_id=%1$s WHERE id=%4$L; UPDATE private.interpretation_promotion SET target_id=%2$s WHERE id=%3$L',:'a',:'a2',:'p',:'p2'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingen er til et andet forslag end leddets',format('UPDATE private.interpretation_promotion SET interpretation_id=(SELECT x.interpretation_id FROM private.interpretation_promotion x WHERE x.id=%L) WHERE id=%L',:'pk',:'p'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingen nævner et andet gods end leddets',format('UPDATE private.interpretation_promotion SET evidence=evidence||''{"maal_id":-95124}'' WHERE id=%L',:'p'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingen nævner en anden skrivning end leddets',format('UPDATE private.interpretation_promotion SET evidence=evidence||''{"batch_id":"95100000-0000-0000-0000-000000000001"}'' WHERE id=%L',:'p'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingen er til en anden slags række med påstandens id',format('UPDATE private.interpretation_promotion SET target_type=''relation'' WHERE id=%L',:'p'),'TILLAEG_SKRIVNING_UVENTET'),
+  ('bindingen er væk',format('DELETE FROM private.interpretation_promotion WHERE id=%L',:'p'),'TILLAEG_SKRIVNING_UVENTET'),
   ('citatet er hele teksten',format('UPDATE public.citation SET citat_tekst=%L WHERE id=%s',pg_temp.tl3_tekst('gods'),:'c'),'TILLAEG_CITAT_TEKST'),
   ('citatet er etiketten som for et faktum',format('UPDATE public.citation SET citat_tekst=(SELECT replace(writer_config->>''citation_label_template'',''{page_from}'',side) FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id=''l3-ny'') WHERE id=%s',:'c'),'TILLAEG_CITAT_TEKST'),
   ('citatet er et andet udsnit af den samme tekst',format('UPDATE public.citation SET citat_tekst=''ejede 1712-31'' WHERE id=%s',:'c'),'TILLAEG_CITAT_TEKST'),
