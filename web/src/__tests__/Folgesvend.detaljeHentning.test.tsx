@@ -59,7 +59,7 @@ vi.mock('../data/auth', () => ({
 }));
 vi.mock('../data/bookmarks', () => ({
   useBookmarks: () => ({
-    canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), has: () => false, toggle: vi.fn(),
+    canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), viste: new Set<string>(), has: () => false, toggle: vi.fn(),
   }),
 }));
 // Personsiden viser, om modellen har fået geo — beviset for, at geo-kæden faktisk er landet i testen.

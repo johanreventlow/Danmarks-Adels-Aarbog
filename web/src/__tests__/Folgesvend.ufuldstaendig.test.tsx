@@ -38,7 +38,7 @@ vi.mock('../data/auth', () => ({
   signIn: vi.fn(), signOut: vi.fn(), loginFejlTekst: () => 'Login lykkedes ikke.',
 }));
 vi.mock('../data/bookmarks', () => ({
-  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), has: () => false, toggle: vi.fn() }),
+  useBookmarks: () => ({ canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), viste: new Set<string>(), has: () => false, toggle: vi.fn() }),
 }));
 vi.mock('../components/MinSide', () => ({ MinSide: () => <main>Min side-indhold</main> }));
 vi.mock('../components/OverviewMapView', () => ({

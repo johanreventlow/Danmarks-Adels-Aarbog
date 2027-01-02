@@ -59,7 +59,7 @@ vi.mock('../data/auth', () => ({
 }));
 vi.mock('../data/bookmarks', () => ({
   useBookmarks: () => ({
-    canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), has: () => false, toggle: vi.fn(),
+    canSave: false, ready: true, hydrationVersion: 1, ids: new Set<string>(), viste: new Set<string>(), has: () => false, toggle: vi.fn(),
   }),
 }));
 vi.mock('../components/TreeView', () => ({ TreeView: () => <div>Stamtræ</div> }));

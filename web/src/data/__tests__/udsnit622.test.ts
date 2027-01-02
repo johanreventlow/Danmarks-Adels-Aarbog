@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  besiddelsensSlaegter, computeRelationship, coordinateRowToExtId, erBesiddelse, evidensRaekker, ingenForbindelseTekst, medSynligeSlaegter, modelForSlaegt,
+  besiddelsensSlaegter, computeRelationship, coordinateRowToExtId, erBesiddelse, evidensRaekker, ingenForbindelseTekst, medSynligeSlaegter, modelForSlaegt, opstilTrae,
   slaegtensGeo, slaegtskabsKontekst, visesUnder, type LaeserSlaegt,
 } from '@daa/core';
 import { attrapBase } from '@daa/core/test/attrapBase';
@@ -339,5 +339,38 @@ describe('redaktørens sider', () => {
       const hos = (e: Parameters<typeof besiddelsensSlaegter>[0], m: Parameters<typeof besiddelsensSlaegter>[1]) => besiddelsensSlaegter(e, m, red.laeser).map((s) => s.slug).sort();
       expect(hos({ ejerIds, slaegtIder }, u), String(id)).toEqual(hos({ ejerIds }, red.model));
     }
+  });
+});
+
+// Stamtræet tegnes af udsnittet, til hele registret er hentet. Kortene må ikke vise et antal, der kan være forkert; ellers er træet det samme.
+describe('det store stamtræ', () => {
+  type Kortet = { slags: string; id?: string | null; noegle: string; boern?: number; soeskende?: number };
+  const VISNINGER = [{ op: 2, ned: 1, soeskende: true }, { op: 1, ned: 0, soeskende: false }, { op: 3, ned: 2, soeskende: true }, { op: 6, ned: 2, soeskende: true }];
+  it('hvert træ er det samme som af hele registret, bortset fra antal, der ikke kendes endnu', () => {
+    const skjult = { boern: 0, soeskende: 0 };
+    for (const l of [{ sider, model }, laes('udsnit-622-redaktoer.json')]) {
+      for (const { u, slaegt, navn } of l.sider) {
+        for (const { id: midte } of slaegtsModel(u, slaegt).persons) {
+          for (const v of VISNINGER) {
+            // Først som det åbnes, så med alle de børn og søskende foldet ud, som udsnittet selv viser en knap til.
+            const lukket = opstilTrae(u, { midte, ...v }).noder as Kortet[];
+            const aabne = Object.fromEntries(lukket.flatMap((n) => (n.id ? [...(n.boern ? [[`n${n.id}`, true]] : []), ...(n.soeskende ? [[`s${n.id}`, true]] : [])] : [])));
+            const kort = (noder: Kortet[]) => new Map(noder.map((n) => [n.noegle, n]));
+            const foldetInd = kort(lukket), foldet = kort(opstilTrae(u, { midte, ...v, aabne }).noder as Kortet[]);
+            for (const a of [{}, aabne]) for (const n of opstilTrae(l.model, { midte, ...v, aabne: a }).noder as Kortet[]) {
+              const her = a === aabne ? foldet : foldetInd;
+              const m = her.get(n.noegle), hvor = `${navn}, midte ${midte}, ${v.op} led${a === aabne ? ', foldet ud' : ''}, ${n.noegle}`;
+              if (!m) { expect.fail(`${hvor}: kortet mangler`); }
+              expect([m.slags, m.id], hvor).toEqual([n.slags, n.id]);
+              for (const felt of ['boern', 'soeskende'] as const) {
+                if (m[felt] === undefined) { if (n[felt]) skjult[felt]++; } else expect(m[felt], `${hvor}: ${felt}`).toBe(n[felt]);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(skjult.boern).toBeGreaterThan(0);
+    expect(skjult.soeskende).toBeGreaterThan(0);
   });
 });

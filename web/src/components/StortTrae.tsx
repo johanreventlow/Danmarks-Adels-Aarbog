@@ -14,6 +14,7 @@ import { Link } from '../Link';
 import { personPath, slaegtskabPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { personSlaegter } from '../data/slaegter';
+import { HELE, type Resten, type Ventende } from '../data/traeResten';
 import { useSlaegter } from '../data/useSlaegter';
 import { BookmarkFlag } from './primitives';
 import { Kort, Gren, Streger, Vaaben } from './StortTraeKort';
@@ -41,8 +42,9 @@ const { bredde: B, hoejde: H, trin: TRIN, grenLed: GREN_LED } = TRAE;
 const nyTilstand = (midte: string): Tilstand => ({ midte, op: 3, form: null, aabne: {}, alle: {}, gren: null, spor: null, ingen: null, soeger: null, bredde: 1000 });
 const erAne = (n: TraeNode): n is TraeKort => n.slags === 'kort' && n.id != null && /^0(\^[^+~*/]+)+$/.test(n.noegle);
 
-export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNoter, onOpen, onMidte, nulstilToken, smal, personHref, hasBookmark, onToggleBookmark, oppe, nede, panelPlads = null }: {
+export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis, onFocus, onNoter, onOpen, onMidte, nulstilToken, smal, personHref, hasBookmark, onToggleBookmark, oppe, nede, panelPlads = null }: {
   model: Model; valgt: string; meId?: string | null;
+  resten?: Resten; // er modellen kun slægtens udsnit, venter det, der kræver andre, på hele registret
   vis: TraeVisning; onVis: (v: TraeVisning) => void;
   onFocus: (id: string) => void; onNoter?: (id: string) => void; onOpen?: (id: string) => void; onMidte?: (id: string) => void;
   nulstilToken: number; smal: boolean; personHref: (id: string) => string;
@@ -188,16 +190,22 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     const skridt: Skridt = { s: { ...s, soeger: null }, udsnit: udsnit.current, valgt: ogsaaValgt, vis: ogsaaVis };
     setHistorik((h) => [...h.slice(-59), skridt]);
   };
+  // Gør læseren noget andet i træet, glemmes det, der venter på hele registret: det hørte til det træ, der stod der.
+  const glemVentende = () => { if (resten.venter) resten.vent(null); };
   const saet = (ny: Partial<Tilstand>, k: Kamera, nyVis: TraeVisning = vis) => {
+    glemVentende();
     kamera.current = k;
     setS((g) => ({ ...g, ...ny, bredde: flade.current?.clientWidth || 1000 }));
     if (nyVis !== vis) { egenVis.current = nyVis; onVis(nyVis); }
   };
-  const vaelg = (id: string) => { if (id === valgt) return; egetValg.current = id; onFocus(id); onNoter?.(id); };
+  // Må det ske nu? Ellers venter det på hele registret, og intet i træet er ændret endnu. Et nyt valg afløser det, der ventede.
+  const klar = (v: Ventende, ja: boolean) => { if (ja) glemVentende(); else resten.vent(v); return ja; };
+  const vaelg = (id: string) => { if (id === valgt || !klar({ slags: 'vaelg', id }, resten.kender(id))) return; egetValg.current = id; onFocus(id); onNoter?.(id); };
   const RENT = { gren: null, spor: null, ingen: null, soeger: null, aabne: {}, alle: {} };
   const gaaTil = (i: number) => {
     const h = historik[i];
     if (!h) return;
+    glemVentende();
     setHistorik(historik.slice(0, i));
     kamera.current = { slags: 'udsnit', udsnit: h.udsnit };
     setS(h.s);
@@ -245,7 +253,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     const n = noder.current.find((q) => q.noegle === noegle)!;
     return { slags: 'hold', noegle, x: n.x, top: nodeTop(n), foer: new Set(noder.current.map((q) => q.noegle)) };
   };
-  const aabnGren = (vej: string[]) => { gem(); saet({ ...RENT, gren: vej }, { slags: 'vis' }, 'slaegt'); vaelg(vej[vej.length - 1]); };
+  const aabnGren = (vej: string[]) => { if (!klar({ slags: 'gren', vej }, resten.kender(vej[vej.length - 1]))) return; gem(); saet({ ...RENT, gren: vej }, { slags: 'vis' }, 'slaegt'); vaelg(vej[vej.length - 1]); };
   const usikkertLed = (v: readonly string[]) => v.slice(1).some((p, i) => !!konfTekst(model.indexes.konfByEdge?.[`${v[i]}|${p}`]));
   const kanterAf = (veje: readonly (readonly string[])[]) => new Set(veje.flatMap((v) => v.slice(1).map((p, i) => `${v[i]}|${p}`)));
   const opAabne = (veje: readonly (readonly string[])[]) => Object.fromEntries(veje.flatMap((v) => v.slice(0, -1).map((id) => [`o${id}`, true])));
@@ -260,12 +268,13 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   };
   const visVeje = (til: string) => {
     const veje = vejeOp(model, midte, til);
-    if (veje.length < 2) return;
+    if (veje.length < 2 || !klar({ slags: 'veje', id: til }, resten.kender(til))) return;
     gem();
     saet({ ...RENT, aabne: opAabne(veje), spor: { personer: new Set(veje.flat()), kanter: kanterAf(veje), trin: historik.length, ...vejeTekst(model, veje, mig) } }, { slags: 'tilpas' }, 'slaegt');
     vaelg(til);
   };
   function iFamilie(a: string, b: string) {
+    if (!klar({ slags: 'iFamilie', a, b }, resten.helt)) return;
     const r = computeRelationship(model, a, b), par: [string, string] = [a, b];
     gem(vis, a);
     if (!r.found) {
@@ -283,6 +292,26 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
     vaelg(b);
   }
   const begyndSoegning = (fra: string) => saet({ soeger: fra, ingen: null }, { slags: 'udsnit', udsnit: udsnit.current });
+  const medMig = () => {
+    if (meId && !mig && !resten.helt) { klar({ slags: 'iFamilie', a: null, b: valgt }, false); return; }
+    if (mig && valgt !== mig && !par) iFamilie(mig, valgt); else begyndSoegning(valgt);
+  };
+  // Hele registret er landet: gør det, læseren bad om.
+  useEffect(() => {
+    const v = resten.venter;
+    if (!resten.helt || !v || v.slags === 'midte' || v.slags === 'aarbog') return;
+    resten.vent(null);
+    if (v.slags === 'vaelg') vaelg(v.id);
+    else if (v.slags === 'panel') fraPanel(v.id);
+    else if (v.slags === 'veje') visVeje(v.id);
+    else if (v.slags === 'gren') aabnGren(v.vej);
+    else if (v.slags === 'iFamilie') {
+      const a = v.a ?? mig;
+      if (a && a !== v.b) iFamilie(a, v.b); else begyndSoegning(v.b);
+    }
+    // Kun når det lander; handlingerne læses, som de er dér.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resten.helt, resten.venter]);
   const trykKort = (id: string) => {
     if (s.soeger) { if (id !== s.soeger) iFamilie(s.soeger, id); } else if (id !== valgt) { setTrykket(billede); vaelg(id); } else if (!visPerson) setTrykket(billede); else onOpen?.(id);
   };
@@ -377,6 +406,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   // Fra listerne i panelet: står personen i træet, vælges den dér; ellers bygges træet om den.
   const fraPanel = (id: string) => {
     if (s.soeger || noder.current.some((n) => n.slags === 'kort' && n.id === id)) { if (id !== valgt) trykKort(id); return; }
+    if (!klar({ slags: 'panel', id }, resten.kender(id))) return;
     gem();
     saet({ ...RENT, midte: id }, { slags: 'vis' });
     vaelg(id);
@@ -402,6 +432,13 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
             </select>
           )}
         </div>
+        {resten.henter && (
+          <div className="st-besked" role="status">
+            <div>{resten.fejlede ? <><b>Resten af stamtræet kunne ikke hentes</b>Træet her kan stadig bruges.</> : 'Henter resten af stamtræet …'}</div>
+            {resten.fejlede && <button type="button" className="st-knap" onClick={resten.proevIgen}>Prøv igen</button>}
+            {resten.venter && <button type="button" className="st-knap" onClick={() => resten.vent(null)}>Fortryd</button>}
+          </div>
+        )}
         {s.soeger && (
           <div className="st-besked" role="status">
             <div><b>Hvem vil du sammenligne {s.soeger === mig ? 'dig' : navn(s.soeger)} med?</b>Tryk på et kort, eller søg efter en person.</div>
@@ -431,7 +468,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
         )}
         {kanGrene && !gren && <button type="button" className="st-pille" onClick={() => { gem(); saet({ form: iGrene ? 'alle' : 'grene' }, { slags: 'vis' }); }}>{iGrene ? 'Vis alle personer' : 'Vis i grene'}</button>}
         {s.soeger ? <button type="button" className="st-pille" onClick={luk}>Fortryd valget</button>
-          : <button type="button" className="st-pille" onClick={() => (mig && valgt !== mig && !par ? iFamilie(mig, valgt) : begyndSoegning(valgt))}>I familie?</button>}
+          : <button type="button" className="st-pille" onClick={medMig}>I familie?</button>}
         {mig && (midte !== mig || spor || gren) && <button type="button" className="st-pille" onClick={() => onMidte?.(mig)}>Til dig</button>}
       </div>
       <div ref={flade} className="st-flade" role="group" aria-label="Stamtræet. Træk for at flytte det, og rul for at zoome. Piletasterne går mellem personerne." onPointerDown={ned} onKeyDown={taster}

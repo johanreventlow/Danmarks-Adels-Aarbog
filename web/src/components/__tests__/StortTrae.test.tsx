@@ -5,6 +5,7 @@ import { buildModel, type AppPerson } from '@daa/core';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Model } from '../../data/types';
+import type { Ventende } from '../../data/traeResten';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const { StortTrae } = await import('../StortTrae');
@@ -171,5 +172,49 @@ describe('StortTrae', () => {
     vis({ model: m });
     expect(within(kort('Gerda')[0]).getByText('Formentlig fejl i DAA 1939').className).toContain('fejl');
     expect(within(kort('Ulla')[0]).getByText('Kun i DAA 1939').getAttribute('title')).toBe('Står i DAA 1939, men ikke i DAA 2018-20.');
+  });
+
+  describe('det, der kræver andre end slægten, venter', () => {
+    // Siden omkring træet, mens resten er på vej: `ukendt` kendes ikke helt.
+    function Venter({ ukendt, plads }: { ukendt: string; plads?: HTMLElement }) {
+      const [venter, vent] = useState<Ventende | null>(null), [helt, setHelt] = useState(false);
+      return <><button onClick={() => setHelt(true)}>Resten lander</button><Side panelPlads={plads} resten={{ helt, kender: (id) => helt || id !== ukendt, venter, henter: !!venter, fejlede: false, vent, proevIgen: vi.fn() }} /></>;
+    }
+    const aabn = (ukendt: string) => { Object.values(kald).forEach((f) => f.mockClear()); render(<Venter ukendt={ukendt} />); fireEvent.click(knap('Til Slægt')); };
+    const veje = () => fireEvent.change(screen.getByLabelText('Aner, der står flere steder'), { target: { value: 'jens' } });
+    it('flere veje til samme ane', () => {
+      aabn('jens');
+      veje();
+      expect([screen.queryByText('Henter resten af stamtræet …') !== null, kald.onFocus.mock.calls.length]).toEqual([true, 0]);
+      fireEvent.click(knap('Resten lander'));
+      expect(screen.queryByText('Henter resten af stamtræet …')).toBeNull();
+      expect(kald.onFocus).toHaveBeenCalledWith('jens');
+    });
+    it('en i personpanelets lister, som ikke står i træet', () => {
+      const plads = document.body.appendChild(document.createElement('div'));
+      try {
+        Object.values(kald).forEach((f) => f.mockClear());
+        render(<Venter ukendt="jens" plads={plads} />);
+        fireEvent.click(kort('Hans')[0]);
+        fireEvent.click(within(plads).getByRole('link', { name: 'Gamle Jens' }));
+        expect([midten()!.includes('Ib'), screen.queryByRole('button', { name: '‹ Tilbage' }), kald.onFocus.mock.calls]).toEqual([true, null, [['ff']]]);
+        fireEvent.click(knap('Resten lander'));
+        expect([midten()!.includes('Gamle Jens'), kald.onFocus.mock.calls]).toEqual([true, [['ff'], ['jens']]]);
+      } finally { plads.remove(); }
+    });
+    it('en gren, og den glemmes, når læseren folder noget ud eller går tilbage', () => {
+      aabn('ff');
+      fireEvent.change(screen.getByLabelText('Antal led op'), { target: { value: '4' } });
+      fireEvent.click(knap('Vis i grene'));
+      const gren = () => fireEvent.click(traeet().querySelector<HTMLElement>('button.st-gren, [data-noegle$="ff"] button')!);
+      gren();
+      expect(screen.queryByText('Henter resten af stamtræet …')).not.toBeNull();
+      fireEvent.click(knap('‹ Tilbage'));
+      expect(screen.queryByText('Henter resten af stamtræet …')).toBeNull();
+      fireEvent.click(knap('Vis i grene'));
+      gren();
+      fireEvent.click(knap('Resten lander'));
+      expect(screen.getByRole('group', { name: 'Grene' })).toBeTruthy();
+    });
   });
 });
