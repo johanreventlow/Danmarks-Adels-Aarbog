@@ -496,7 +496,11 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool, leverance: str = "L2", ps
     plan, udtraek, udsnit, ark_sha, plan_sha = laes_godkendt(godkendt)
     binding = data = None
     if not uden_kopi:
+        godkendt_plan = udtraek, plan
         plan, udtraek, binding, data = laes_kopi(mappe, ark_sha, plan_sha, leverance)
+        # Samme sammenligning som bindingsprogrammet: retter nogen kopiens plan og bindingens sum af den, er det ikke længere det godkendte.
+        krav(all(plan["grundlag"].get(k) == godkendt_plan[1]["grundlag"].get(k) for k in ("import_key", "udsnit_sha256")), "FAKTATILLAEG_GRUNDLAG_AFVIGER")
+        krav(not fb.forskelle(godkendt_plan, (udtraek, plan)), "FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN")
 
     raekker = {r["noegle"]: r for r in plan["raekker"]}
     egne = [r for r in plan["raekker"] if r["leverance"] == leverance]

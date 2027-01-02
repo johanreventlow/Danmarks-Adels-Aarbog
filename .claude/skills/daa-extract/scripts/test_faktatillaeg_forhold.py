@@ -353,3 +353,26 @@ def test_pakken_stopper(sag, tmp_path, capsys, aendr, kode):
         tp.byg(json.dumps(ark).encode(), d)
     assert fejl.value.kode == kode
     assert not [w for w in HEMMELIGE if w in str(fejl.value)], "fejlen rummer bogens ord"
+
+
+# ---------------------------------------------------------------- planen i mappen mod den godkendte
+
+def ret_plan(tmp_path, aendr):
+    """Ret kopiens plan og bindingens sum af den, så kun sammenligningen med den godkendte plan står tilbage."""
+    m = tmp_path / "mappe"
+    plan = laes(tmp_path, "plan.json")
+    aendr(plan)
+    (m / "plan.json").write_bytes(json.dumps(plan, ensure_ascii=False).encode())
+    b = laes(tmp_path, "binding-L3.json")
+    b["plan_sha256"] = hashlib.sha256((m / "plan.json").read_bytes()).hexdigest()
+    (m / "binding-L3.json").write_text(json.dumps(b))
+
+
+@pytest.mark.parametrize("aendr,kode", [
+    (lambda p: next(r for r in p["raekker"] if r["noegle"] == N[0]).update(ejerform="medejer"), "FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN"),
+    (lambda p: p["grundlag"].update(udsnit_sha256="0" * 64), "FAKTATILLAEG_GRUNDLAG_AFVIGER"),
+])
+def test_en_rettet_plan_med_rettet_sum_stopper(sag, tmp_path, capsys, aendr, kode):
+    args = sag.laeg(tmp_path)
+    ret_plan(tmp_path, aendr)
+    assert fa.main(args, sag.psql) == 2 and capsys.readouterr().err.strip() == kode and intet_ark(tmp_path)
