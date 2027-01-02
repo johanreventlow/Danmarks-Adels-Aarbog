@@ -578,7 +578,7 @@ describe('B5: personen er oprettet, men koblingen fejler', () => {
   const opretOgKobl = async () => {
     skriv.red_opret_person = () => ok(900077);
     await vis();
-    fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+    fireEvent.click(await screen.findByText('+ Opret et nyt forhold'));
     fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Prøvepartner' } });
     fireEvent.click(screen.getByRole('button', { name: '+ Findes ikke? Opret »Prøvepartner«' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Opret person' }));
@@ -600,7 +600,7 @@ describe('B5: personen er oprettet, men koblingen fejler', () => {
   test('oprettet uden svar: siger, at personen ikke er koblet', async () => {
     await vis();
     skriv.red_opret_person = () => TABT;
-    fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+    fireEvent.click(await screen.findByText('+ Opret et nyt forhold'));
     fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Prøvepartner' } });
     fireEvent.click(screen.getByRole('button', { name: '+ Findes ikke? Opret »Prøvepartner«' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Opret person' }));

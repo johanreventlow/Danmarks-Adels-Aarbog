@@ -1,9 +1,9 @@
 # Changelog
 
-## 2027-01-02 — Portrætter fra årbøgerne 1929 og 1948 er klar til indlæsning
+## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
 
-31 portrætter af personer i Ahlefeldt (25) og Bardenfleth (6) er skåret ud af plancherne og koblet til stamtavlens poster. `billeder_plancher.py` laver dem, og
-`R/billeder-2018-20-load.R --manifest <sti>` lægger dem i databasen. De er ikke lagt ind endnu.
+På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
+anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
 
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
